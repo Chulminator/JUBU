@@ -1,28 +1,89 @@
+import 'dart:async';
+
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
 import '../models/user_model.dart';
+import '../services/user_service.dart';
 
-/// In-memory user preferences (pre-Firebase Auth).
+/// Signed-in profile. Loaded from and saved to Firestore `users/{uid}`.
 class UserProvider extends ChangeNotifier {
+  UserProvider() {
+    _authSub = FirebaseAuth.instance.authStateChanges().listen(_onAuth);
+  }
+
+  StreamSubscription<User?>? _authSub;
+  int _generation = 0;
+
   UserModel _currentUser = UserModel(
-    uid: 'current_user_me',
-    username: 'Chef',
-    email: 'me@jubu.app',
+    uid: '',
+    username: '',
+    email: '',
     photoUrl: '',
-    preferImperial: false,
-    preferredCuisines: const <String>['Korean'],
-    equippedTitle: 'K-Banchan Craftsman',
-    titleBadges: const <String>[
-      'K-Banchan Craftsman',
-      'Fusion Alchemist',
-      'Weeknight Warrior',
-      'Trader Joe Explorer',
-    ],
   );
+
+  String? _readyUid;
+  String? loadError;
+  bool _profileMissing = false;
 
   UserModel get currentUser => _currentUser;
 
-  void updatePreferences({
+  /// True when Firestore has no usable username yet → show onboarding.
+  bool get needsProfileSetup => _profileMissing;
+
+  bool isReadyFor(String uid) => _readyUid == uid && loadError == null;
+
+  bool isFollowing(String authorId) =>
+      _currentUser.followingUids.contains(authorId);
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> retry() {
+    return _onAuth(FirebaseAuth.instance.currentUser);
+  }
+
+  Future<void> _onAuth(User? firebaseUser) async {
+    final int generation = ++_generation;
+    loadError = null;
+    if (firebaseUser == null) {
+      _readyUid = null;
+      _profileMissing = false;
+      notifyListeners();
+      return;
+    }
+
+    try {
+      final UserModel? existing =
+          await UserService.instance.fetch(firebaseUser.uid);
+      if (generation != _generation) {
+        return;
+      }
+      if (existing == null || existing.username.trim().isEmpty) {
+        _currentUser = existing ??
+            UserService.instance.defaultFor(firebaseUser);
+        _profileMissing = true;
+      } else {
+        _currentUser = existing;
+        _profileMissing = false;
+      }
+      _readyUid = firebaseUser.uid;
+    } catch (_) {
+      if (generation != _generation) {
+        return;
+      }
+      _readyUid = null;
+      _profileMissing = false;
+      loadError =
+          'Could not load profile. Publish the users rule in Firestore, then retry.';
+    }
+    notifyListeners();
+  }
+
+  Future<bool> updatePreferences({
     bool? preferImperial,
     List<String>? preferredCuisines,
     String? username,
@@ -30,7 +91,13 @@ class UserProvider extends ChangeNotifier {
     String? equippedTitle,
     bool clearEquippedTitle = false,
     List<String>? titleBadges,
-  }) {
+    List<String>? followingUids,
+    List<String>? pendingRatingIds,
+    int? cookCount,
+  }) async {
+    final UserModel previous = _currentUser;
+    final String? previousUsername =
+        username != null ? previous.username : null;
     _currentUser = _currentUser.copyWith(
       preferImperial: preferImperial,
       preferredCuisines: preferredCuisines,
@@ -39,32 +106,137 @@ class UserProvider extends ChangeNotifier {
       equippedTitle: equippedTitle,
       clearEquippedTitle: clearEquippedTitle,
       titleBadges: titleBadges,
+      followingUids: followingUids,
+      pendingRatingIds: pendingRatingIds,
+      cookCount: cookCount,
     );
     notifyListeners();
+    final bool saved = await _persist(previousUsername: previousUsername);
+    if (!saved) {
+      _currentUser = previous;
+      notifyListeners();
+    } else if (_currentUser.username.trim().isNotEmpty) {
+      _profileMissing = false;
+      notifyListeners();
+    }
+    return saved;
   }
 
-  /// Equips a title badge from [UserModel.titleBadges], or clears if null.
-  void setEquippedTitle(String? title) {
+  Future<String?> checkUsername(String raw) async {
+    final String? handle = UserService.normalizeUsername(raw);
+    if (handle == null) {
+      return 'Use 3–20 characters: letters, numbers, underscore.';
+    }
+    final bool ok = await UserService.instance.isUsernameAvailable(
+      handle,
+      excludingUid: _currentUser.uid,
+    );
+    if (!ok) {
+      return 'That username is already taken.';
+    }
+    return null;
+  }
+
+  Future<bool> setEquippedTitle(String? title) {
     if (title == null) {
-      updatePreferences(clearEquippedTitle: true);
-      return;
+      return updatePreferences(clearEquippedTitle: true);
     }
     if (!_currentUser.titleBadges.contains(title)) {
-      return;
+      return Future<bool>.value(false);
     }
-    updatePreferences(equippedTitle: title);
+    return updatePreferences(equippedTitle: title);
   }
 
-  /// Unlocks a new title badge (no-op if already unlocked). Returns true if new.
-  bool unlockTitleBadge(String badge) {
+  Future<String?> unlockTitleBadge(String badge) async {
     final String clean = badge.trim();
     if (clean.isEmpty || _currentUser.titleBadges.contains(clean)) {
-      return false;
+      return null;
     }
-    updatePreferences(
+    final bool saved = await updatePreferences(
       titleBadges: <String>[..._currentUser.titleBadges, clean],
       equippedTitle: clean,
     );
-    return true;
+    return saved ? clean : null;
+  }
+
+  Future<bool> addPendingRating(String recipeId) async {
+    if (_currentUser.pendingRatingIds.contains(recipeId)) {
+      return true;
+    }
+    return updatePreferences(
+      pendingRatingIds: <String>[..._currentUser.pendingRatingIds, recipeId],
+    );
+  }
+
+  Future<bool> clearPendingRating(String recipeId) async {
+    if (!_currentUser.pendingRatingIds.contains(recipeId)) {
+      return true;
+    }
+    return updatePreferences(
+      pendingRatingIds: _currentUser.pendingRatingIds
+          .where((String id) => id != recipeId)
+          .toList(),
+    );
+  }
+
+  Future<bool> toggleFollow(String authorId) async {
+    if (authorId.isEmpty || authorId == _currentUser.uid) {
+      return false;
+    }
+    final List<String> next = List<String>.from(_currentUser.followingUids);
+    if (next.contains(authorId)) {
+      next.remove(authorId);
+      return updatePreferences(followingUids: next);
+    }
+    next.add(authorId);
+    final bool saved = await updatePreferences(followingUids: next);
+    if (saved) {
+      await unlockTitleBadge(UserService.badgeFirstFollow);
+    }
+    return saved;
+  }
+
+  Future<String?> onRecipePublished() {
+    return unlockTitleBadge(UserService.badgeFirstRecipe);
+  }
+
+  Future<String?> onCookRated() async {
+    final int nextCount = _currentUser.cookCount + 1;
+    final bool saved = await updatePreferences(cookCount: nextCount);
+    if (!saved) {
+      return null;
+    }
+    String? unlocked =
+        await unlockTitleBadge(UserService.badgeFirstRating);
+    if (nextCount >= 3) {
+      final String? third =
+          await unlockTitleBadge(UserService.badgeThreeCooks);
+      unlocked ??= third;
+    }
+    return unlocked;
+  }
+
+  Future<void> deleteAccountData() async {
+    if (_currentUser.uid.isEmpty) {
+      return;
+    }
+    await UserService.instance.deleteProfile(_currentUser);
+    _profileMissing = false;
+    _readyUid = null;
+  }
+
+  Future<bool> _persist({String? previousUsername}) async {
+    if (_currentUser.uid.isEmpty) {
+      return false;
+    }
+    try {
+      await UserService.instance.save(
+        _currentUser,
+        previousUsername: previousUsername,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 }

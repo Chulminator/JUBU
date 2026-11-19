@@ -20,6 +20,18 @@ class _LoginScreenState extends State<LoginScreen> {
 
   String _friendlyAuthError(Object error) {
     final String message = error.toString();
+    if (error is FirebaseAuthException) {
+      if (error.code == 'operation-not-allowed' ||
+          error.code == 'admin-restricted-operation') {
+        return 'This sign-in method is disabled in Firebase.\n'
+            'Console → Authentication → Sign-in method → enable '
+            'Anonymous (for guest) and/or Google (for Sign up).';
+      }
+      if (error.code == 'network-request-failed') {
+        return 'Network error. Check your connection and try again.';
+      }
+      return error.message ?? error.code;
+    }
     if (message.contains('origin_mismatch') ||
         message.contains('redirect_uri_mismatch')) {
       return 'Google sign-in blocked (origin not registered).\n'
@@ -36,10 +48,7 @@ class _LoginScreenState extends State<LoginScreen> {
           '2) Add debug SHA-1 (see PROJECT_MANUAL)\n'
           '3) Download a fresh google-services.json into android/app/\n'
           '4) Or try a personal Gmail (not a school/work account).\n'
-          'Meanwhile continue as guest.';
-    }
-    if (error is FirebaseAuthException) {
-      return error.message ?? error.code;
+          'Meanwhile enable Anonymous and use Continue as guest.';
     }
     return message;
   }
@@ -67,17 +76,13 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _onSignIn() async {
     await _runAuth(() async {
-      await context.read<AuthService>().signInWithGoogle(
-            forceOnboarding: false,
-          );
+      await context.read<AuthService>().signInWithGoogle(isSignUp: false);
     });
   }
 
   Future<void> _onSignUp() async {
     await _runAuth(() async {
-      await context.read<AuthService>().signInWithGoogle(
-            forceOnboarding: true,
-          );
+      await context.read<AuthService>().signInWithGoogle(isSignUp: true);
     });
   }
 

@@ -10,6 +10,9 @@ class MockRecipeService {
   static final List<String> _pendingRatingIds = <String>[];
   static final Set<String> _ratedRecipeIds = <String>{};
 
+  /// Recipes queued from Firestore (not in the hard-coded list).
+  static final Map<String, RecipeModel> _pendingSnapshots = <String, RecipeModel>{};
+
   /// Returns all hard-coded recipes. No network or Firebase calls.
   static List<RecipeModel> getRecipes() =>
       List<RecipeModel>.unmodifiable(_recipes);
@@ -28,24 +31,33 @@ class MockRecipeService {
   static List<RecipeModel> getPendingRatings() {
     final result = <RecipeModel>[];
     for (final id in _pendingRatingIds) {
-      for (final recipe in _recipes) {
-        if (recipe.id == id) {
-          result.add(recipe);
-          break;
-        }
+      final RecipeModel? known = findById(id) ?? _pendingSnapshots[id];
+      if (known != null) {
+        result.add(known);
       }
     }
     return List<RecipeModel>.unmodifiable(result);
   }
 
   /// Queues a recipe for rating after cooking finishes.
-  static void addPendingRating(String recipeId) {
+  /// Local queue only — the rating itself is saved in Firestore.
+  static void addPendingRating(String recipeId, {RecipeModel? recipe}) {
+    if (recipe != null) {
+      _pendingSnapshots[recipeId] = recipe;
+    }
     if (_ratedRecipeIds.contains(recipeId)) {
       return;
     }
     if (!_pendingRatingIds.contains(recipeId)) {
       _pendingRatingIds.add(recipeId);
     }
+  }
+
+  /// Drops a recipe from the local awaiting queue after a successful Firestore rating.
+  static void clearPending(String recipeId) {
+    _pendingRatingIds.remove(recipeId);
+    _pendingSnapshots.remove(recipeId);
+    _ratedRecipeIds.add(recipeId);
   }
 
   /// Saves the cooker's rating (+ optional comment) and clears the pending flag.

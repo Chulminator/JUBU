@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -8,8 +9,10 @@ import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
 import '../../auth/providers/user_provider.dart';
+import '../../auth/views/title_badge_unlock_screen.dart';
 import '../models/recipe_model.dart';
-import '../services/mock_recipe_service.dart';
+import '../services/recipe_service.dart';
+import '../services/storage_service.dart';
 
 /// Create form ordered to match [RecipeDetailScreen] fields.
 class CreateRecipeScreen extends StatefulWidget {
@@ -27,6 +30,7 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
   final TextEditingController _description = TextEditingController();
   final TextEditingController _category = TextEditingController();
   final TextEditingController _cookTime = TextEditingController();
+  final TextEditingController _servings = TextEditingController(text: '2');
   final TextEditingController _hashtags = TextEditingController(text: '#');
 
   String? _coverImagePath;
@@ -45,6 +49,7 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
     _description.dispose();
     _category.dispose();
     _cookTime.dispose();
+    _servings.dispose();
     _hashtags.dispose();
     for (final row in _ingredients) {
       row.dispose();
@@ -107,7 +112,7 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
     }
   }
 
-  void _save() {
+  Future<void> _save() async {
     if (!_formKey.currentState!.validate()) {
       return;
     }
@@ -166,26 +171,112 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
         .toList();
 
     final user = context.read<UserProvider>().currentUser;
+    final String? uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sign in before saving a recipe.')),
+      );
+      return;
+    }
+
+    setState(() {});
+
+    String coverUrl = _coverImagePath ?? _fallbackImage;
+    final List<RecipeStep> uploadedSteps = <RecipeStep>[];
+
+    try {
+      if (_coverImagePath != null) {
+        coverUrl = await StorageService.instance.uploadRecipeFile(
+          uid: uid,
+          localPath: _coverImagePath!,
+          folder: 'covers',
+        );
+      }
+      for (final RecipeStep step in steps) {
+        String? stepImage = step.imagePath;
+        if (stepImage != null && stepImage.trim().isNotEmpty) {
+          stepImage = await StorageService.instance.uploadRecipeFile(
+            uid: uid,
+            localPath: stepImage,
+            folder: 'steps',
+          );
+        }
+        uploadedSteps.add(
+          RecipeStep(
+            stepNumber: step.stepNumber,
+            instruction: step.instruction,
+            timerMinutes: step.timerMinutes,
+            imagePath: stepImage,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Photo upload failed: $e',
+            maxLines: 6,
+          ),
+          duration: const Duration(seconds: 8),
+        ),
+      );
+      return;
+    }
 
     final recipe = RecipeModel(
-      id: 'user-${DateTime.now().millisecondsSinceEpoch}',
+      id: 'local',
       title: _title.text.trim(),
       description: _description.text.trim(),
-      authorId: MockRecipeService.currentUserId,
+      authorId: uid,
       username: user.username,
       authorTitle: user.equippedTitle,
-      imageUrl: _coverImagePath ?? _fallbackImage,
+      imageUrl: coverUrl,
       category:
           _category.text.trim().isEmpty ? 'Korean' : _category.text.trim(),
       cookingTimeMinutes: int.tryParse(_cookTime.text.trim()) ?? 0,
       ingredients: ingredients,
-      steps: steps,
+      steps: uploadedSteps,
       satisfactionScore: 5.0,
       hashtags: tags,
+      servings: int.tryParse(_servings.text.trim()) ?? 2,
       createdAt: DateTime.now(),
     );
 
-    MockRecipeService.addRecipe(recipe);
+    try {
+      await RecipeService.instance.addRecipe(recipe);
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not save. Check your connection and try again.'),
+        ),
+      );
+      return;
+    }
+
+    if (!mounted) {
+      return;
+    }
+    final String? unlocked =
+        await context.read<UserProvider>().onRecipePublished();
+    if (!mounted) {
+      return;
+    }
+    if (unlocked != null) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => TitleBadgeUnlockScreen(badgeName: unlocked),
+        ),
+      );
+    }
+    if (!mounted) {
+      return;
+    }
     Navigator.of(context).pop();
   }
 
@@ -278,6 +369,23 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: _servings,
+              style: AppTextStyles.body,
+              keyboardType: TextInputType.number,
+              inputFormatters: <TextInputFormatter>[
+                FilteringTextInputFormatter.digitsOnly,
+              ],
+              decoration: _field('Servings (base)'),
+              validator: (String? v) {
+                final int? n = int.tryParse(v?.trim() ?? '');
+                if (n == null || n < 1) {
+                  return 'Enter servings (1+)';
+                }
+                return null;
+              },
             ),
             const SizedBox(height: 10),
             TextFormField(

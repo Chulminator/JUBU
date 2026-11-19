@@ -10,6 +10,8 @@ class UserModel {
     this.equippedTitle,
     this.titleBadges = const <String>[],
     this.followingUids = const <String>[],
+    this.pendingRatingIds = const <String>[],
+    this.cookCount = 0,
   });
 
   final String uid;
@@ -32,6 +34,55 @@ class UserModel {
 
   final List<String> followingUids;
 
+  /// Recipe ids waiting for a post-cook rating (persisted on the account).
+  final List<String> pendingRatingIds;
+
+  /// Times the user finished Cooking Mode with a submitted rating.
+  final int cookCount;
+
+  Map<String, dynamic> toFirestore() {
+    return <String, dynamic>{
+      'username': username,
+      'email': email,
+      'photoUrl': photoUrl,
+      'preferImperial': preferImperial,
+      'preferredCuisines': preferredCuisines,
+      'equippedTitle': equippedTitle,
+      'titleBadges': titleBadges,
+      'followingUids': followingUids,
+      'pendingRatingIds': pendingRatingIds,
+      'cookCount': cookCount,
+    };
+  }
+
+  factory UserModel.fromFirestore(String uid, Map<String, dynamic> data) {
+    return UserModel(
+      uid: uid,
+      username: data['username'] as String? ?? '',
+      email: data['email'] as String? ?? '',
+      photoUrl: data['photoUrl'] as String? ?? '',
+      preferImperial: data['preferImperial'] as bool? ?? false,
+      preferredCuisines: (data['preferredCuisines'] as List<dynamic>?)
+              ?.map((dynamic e) => e.toString())
+              .toList() ??
+          const <String>['Korean'],
+      equippedTitle: data['equippedTitle'] as String?,
+      titleBadges: (data['titleBadges'] as List<dynamic>?)
+              ?.map((dynamic e) => e.toString())
+              .toList() ??
+          const <String>[],
+      followingUids: (data['followingUids'] as List<dynamic>?)
+              ?.map((dynamic e) => e.toString())
+              .toList() ??
+          const <String>[],
+      pendingRatingIds: (data['pendingRatingIds'] as List<dynamic>?)
+              ?.map((dynamic e) => e.toString())
+              .toList() ??
+          const <String>[],
+      cookCount: (data['cookCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+
   UserModel copyWith({
     String? uid,
     String? username,
@@ -43,6 +94,8 @@ class UserModel {
     bool clearEquippedTitle = false,
     List<String>? titleBadges,
     List<String>? followingUids,
+    List<String>? pendingRatingIds,
+    int? cookCount,
   }) {
     return UserModel(
       uid: uid ?? this.uid,
@@ -56,6 +109,8 @@ class UserModel {
           : (equippedTitle ?? this.equippedTitle),
       titleBadges: titleBadges ?? this.titleBadges,
       followingUids: followingUids ?? this.followingUids,
+      pendingRatingIds: pendingRatingIds ?? this.pendingRatingIds,
+      cookCount: cookCount ?? this.cookCount,
     );
   }
 }

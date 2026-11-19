@@ -5,7 +5,7 @@
 **중요**
 - 화면 기준: **Android 폰 / 에뮬레이터** (`flutter run -d android`)
 - 앱 UI는 **영어**입니다. (이 매뉴얼만 한국어)
-- Firebase **Auth**는 연동됨. 레시피 등 데이터는 아직 앱 메모리(Mock)입니다.
+- Firebase **Auth** + **Firestore** (`recipes`, `users/{uid}`, `usernames/{handle}`, `chats`) + **Storage** 사진 업로드. 레시피 스트림 실패 시 Mock 폴백.
 
 ---
 
@@ -14,10 +14,10 @@
 **JUBU** 는 어디서든 요리를 기록·공유하는 Flutter 앱입니다 (해외 거주·현지 재료·단위 차이를 염두에 둔 설계).
 
 지금 할 수 있는 것:
-- **Firebase Auth** 로그인 화면: **Sign in** / **Sign up** / **Proceed without it**
-- **Sign up** → 온보딩(닉네임·단위·식단) → 피드
-- **Sign in** / 게스트 → 바로 피드
-- AppBar **설정(톱니바퀴)** → Profile & units / Sign out
+- **Firebase Auth** 로그인 화면: **Sign in** / **Sign up** / **Continue as guest**
+- **Sign up** / **가입 안 된 Sign in** / 게스트 → 온보딩(고유 닉네임·단위·식단) → 피드
+- **이미 가입된 Sign in** → 바로 피드
+- AppBar **설정(톱니바퀴)** → Profile & units / Deactivate (계정 삭제) / Sign out
 - Explore / Friends / Messages / My Log 하단 아이콘 탭에서 레시피·메시지 보기
 - 카드 눌러 상세 보기 (세로 스크롤)
 - **전역 단위 설정**(Metric ↔ Imperial)에 따라 상세 재료 단위 자동 변환
@@ -26,7 +26,7 @@
 - 오른쪽 아래 **+** 로 새 레시피 / 요리 일지 작성 (갤러리 사진 포함)
 - 왼쪽 아래 **버그 아이콘** → Debug hub (화면 이동·칭호 해금 데모)
 
-아직 없는 것: Firestore 레시피 저장, 팔로우 소셜, 인분 조절, 리믹스 UI
+아직 없는 것: 푸시 알림, 인분 저장 UI 고도화 외 소소한 다듬기
 
 ---
 
@@ -42,7 +42,7 @@ flutter run -d android
 
 기기가 안 보이면 `flutter devices` 로 확인하세요.
 
-성공 기준: **LoginScreen**(Sign in / Sign up / Proceed without it) → (Sign up이면 온보딩) → 주황 AppBar **JUBU** + 설정 톱니바퀴, **하단** 아이콘 탭(돋보기·집·종이비행기·프로필), **+** 버튼.
+성공 기준: **LoginScreen**(Sign in / Sign up / Continue as guest) → (프로필 없으면 온보딩) → 주황 AppBar **JUBU** + 설정 톱니바퀴, **하단** 아이콘 탭(돋보기·집·종이비행기·프로필), **+** 버튼.
 
 ---
 
@@ -55,15 +55,15 @@ flutter run -d android
 | 상태 | 화면 |
 |------|------|
 | 비로그인 | `LoginScreen` |
-| 로그인 + Sign up(온보딩 필요) | `OnboardingScreen` |
-| 로그인 + Sign in / 게스트 | `RecipeFeedScreen` |
+| 로그인 + 프로필 없음 / Sign up | `OnboardingScreen` |
+| 로그인 + 프로필 있음 | `RecipeFeedScreen` |
 
 **LoginScreen에서 확인할 것**
 - 중앙 **JUBU** 로고 텍스트
 - 소개: *Your cook diary & recipe companion*
-- **Sign in** — Google → 피드 (온보딩 스킵)
+- **Sign in** — Google → 프로필 있으면 피드, **없으면 온보딩(가입)**
 - **Sign up** — Google → 온보딩 → 피드
-- **Proceed without it** — 익명(게스트) → 피드
+- **Continue as guest** — 익명 → 온보딩(닉네임) → 피드
 
 #### Google 로그인 테스트 (Android — 권장)
 
@@ -78,7 +78,8 @@ flutter run -d android
 3. 확인: 새 `google-services.json`의 `oauth_client`에 `"client_type": 1` (Android) 항목이 생겨야 정상입니다. (지금 파일에는 Web `type: 3`만 있음)
 4. **Sign up** → 계정 선택 → 온보딩 → **Start JUBU** → 피드
 5. 설정 → **Sign out** → **Sign in** → 같은 계정이면 **온보딩 없이 피드**
-6. 계정 선택 취소 시 로그인 화면 유지 (크래시 없음)
+6. 새 Google 계정으로 **Sign in**만 해도 → 온보딩(가입)으로 이동
+7. 계정 선택 취소 시 로그인 화면 유지 (크래시 없음)
 
 **"This operation is restricted to administrators only"**
 - 학교/회사(Google Workspace) 계정은 관리자가 외부 앱 로그인을 막아 둔 경우가 많습니다 → **개인 Gmail**로 시도
@@ -110,22 +111,22 @@ flutter run -d chrome --web-port=7357
 
 **Error 400: origin_mismatch** 가 나오면: 브라우저 주소창의 `http://localhost:포트` 와 Console에 등록한 origin이 **완전히 같아야** 합니다 (포트 포함).
 
-#### 게스트(Proceed without it) 테스트
+#### 게스트(Continue as guest) 테스트
 
-1. **Proceed without it** 탭
-2. 온보딩 없이 **피드** 확인
-3. 상세 단위는 `UserProvider` 기본값(Metric)
+1. **Continue as guest** 탭
+2. **온보딩**에서 고유 닉네임 설정 → **Start JUBU** → 피드
+3. 단위는 온보딩에서 고른 값 사용
 
 #### 설정(톱니바퀴) 테스트
 
 1. 피드 AppBar 오른쪽 **설정** 아이콘 → **오른쪽**에서 패널이 열림
 2. **Profile photo** → 갤러리 선택 → 하단 My Log 아바타 변경 확인
-3. **Profile & units** → Username / 단위 변경 후 Save
+3. **Profile & units** → Username / 단위 변경 후 Save (이미 쓰인 닉네임이면 에러)
 4. **Title badge** → 목록에서 장착할 칭호 선택 (None 가능)
-5. **Deactivate account** → 확인 후 로그인 화면(mock)
+5. **Deactivate account** → 확인 → 프로필·닉네임·Auth 삭제 후 로그인 화면
 6. **Sign out** → 로그인 화면으로 복귀
 
-**참고:** 레시피 Firestore 저장은 아직 없습니다. Auth 분기만 동작합니다.
+**참고:** 레시피는 `recipes`, 프로필은 `users/{uid}`, 닉네임 예약은 `usernames/{handle}`, 사진은 Storage입니다. Console에서 **Firestore Rules**와 **Storage Rules**를 모두 Publish해야 합니다.
 
 **흰 화면만 보일 때 (Chrome)**  
 - 앱을 **완전히 다시 실행** (`flutter run -d chrome --web-port=7357`). Hot reload만으로는 `web/index.html` 변경이 반영되지 않을 수 있습니다.
@@ -134,13 +135,13 @@ flutter run -d chrome --web-port=7357
 
 ### 3.0-b 온보딩 · 전역 단위 설정 (`OnboardingScreen` + `UserProvider`)
 
-**신규 Google 유저** 경로로 들어올 때 온보딩이 뜹니다. 선호값은 아직 기기 메모리(`UserProvider`)에만 저장됩니다.
+**프로필이 없거나 Sign up / 게스트**일 때 온보딩이 뜹니다. 저장 시 `users/{uid}` + `usernames/{handle}`에 기록됩니다.
 
 **온보딩에서 설정하는 것**
-1. **Username** — 게시물에 보이는 핸들 (`@username`)
+1. **Username** — 고유 핸들 (`@username`). 3–20자, 영문·숫자·밑줄. 남이 쓰면 저장 안 됨
 2. **Measurement units** — **Metric** (g, ml) vs **Imperial** (oz, cup) 카드 선택
 3. **Preferred cuisines** — Korean / Fusion / Western / Quick Meal 등 `FilterChip` 다중 선택
-4. **Start JUBU** — `UserProvider` 저장 + `AuthService.completeOnboarding()` → 피드
+4. **Start JUBU** — Firestore 저장 + `AuthService.completeOnboarding()` → 피드
 
 **피드에서 다시 바꾸기**
 - AppBar 오른쪽 **설정(톱니바퀴)** → **Profile & units**
@@ -168,7 +169,7 @@ AppBar의 시험관/자 **임시 토글은 제거**되었습니다. 단위는 �
 |--------|----|----------------|
 | 집 | Friends (홈) | 세로로 긴 사진(280) + 제목 + **별점 \| @username** + 설명(2줄+More) + `#hashtags` |
 | 돋보기 | Explore | 상단 검색창 + **사진만** 3열 그리드 |
-| 말풍선 | Messages | 플레이스홀더 (*Coming soon*) |
+| 말풍선 | Messages | Firestore 대화 목록 (없으면 안내 문구) |
 | 원형 프로필 | My Log | **사진만** 3열 그리드 (Explore와 동일) |
 
 **설정 (톱니바퀴)**  
@@ -260,11 +261,87 @@ Cooking Mode를 **Done cooking**하면 바로 `RateRecipeScreen`이 열립니다
 | Cook diary (optional) fold | Satisfaction 슬라이더, **Tags** (쉼표로 여러 개), Cook note |
 
 **Save** 시:
-- `authorId: current_user_me`, `username:` 현재 UserProvider username
-- Mock 리스트 **맨 앞**에 추가
-- 피드로 돌아오면 Explore / My Log에 새 카드가 보여야 함
+- `authorId`는 로그인한 Firebase Auth `uid`
+- `RecipeService.addRecipe`가 Firestore auto-id 문서를 만듦
+- 실패하면 SnackBar만 뜨고, Mock에는 넣지 않음
+- 성공하면 Friends / Explore 스트림에 새 카드가 뜨고, My Log에는 **이 uid로 쓴 글만** 보임
+
+커버/스텝 사진은 당분간 **기기 로컬 경로 문자열**만 저장합니다. 다른 기기에서는 안 열릴 수 있습니다.
 
 재료 또는 단계가 비어 있으면 저장되지 않고 SnackBar가 뜹니다.
+
+---
+
+### 3.6 Firestore 레시피 확인
+
+1. Firebase Console → Firestore → Rules 에 `firestore.rules`가 배포돼 있는지 확인  
+   (개발용: 로그인한 사용자만 `recipes` read/write. **출시 전에 본인 글만 수정**하도록 조여야 함)
+2. 앱 로그인(Google 또는 게스트) 후 피드 진입
+3. `recipes`가 비어 있으면 샘플 3개가 **auto-id**로 1회 시드됨. 샘플 `authorId`는 내 uid가 아니라서 **My Log에는 안 나옴**
+4. `+`로 레시피 저장 → Console `recipes`에 문서 추가, Friends/Explore에 바로 표시, My Log에 내 글만 표시
+5. Cooking Mode → Done cooking → 별점 제출 → 해당 문서 `satisfactionScore` / `ratingComment` 갱신
+6. 0점 + 빈 코멘트 Submit → Firestore 레시피는 안 바꾸고, `users.pendingRatingIds`에 남음
+7. 비행기 모드 등 스트림 실패 → 에러 화면 대신 기존 Mock 피드
+
+---
+
+### 3.7 프로필 Firestore (`users/{uid}` + `usernames/{handle}`)
+
+1. `firestore.rules`의 `users` / `usernames` 규칙을 Console에 **Publish**
+2. 앱을 완전히 다시 실행한 뒤 로그인
+3. 온보딩에서 닉네임 저장 시 `users/{uid}` + `usernames/{소문자핸들}` 생성
+4. 같은 닉네임으로 다른 계정이 저장하면 실패 (고유)
+5. **Deactivate** → 두 문서 삭제 + Auth 사용자 삭제 시도
+6. 저장 실패 시 닉네임 에러 또는 `Could not save your profile.`
+
+---
+
+### 3.8 Storage · Friends · 칭호 · 규칙
+
+**Storage (사진)**
+1. Firebase Console → Storage 사용 설정 후 `storage.rules` Publish
+2. 레시피 작성 시 갤러리 커버/스텝 사진 → Storage URL이 Firestore에 저장
+3. 설정 → Profile photo도 Storage URL로 저장
+4. 업로드 실패 시 `Could not upload photos…` SnackBar
+
+**Friends**
+1. Explore/시드 글 상세에서 **Follow** (내 글에는 버튼 없음)
+2. Friends 탭에 팔로우한 `authorId`의 글만 표시
+3. 팔로우 없으면 안내 문구
+
+**칭호 해금**
+| 조건 | 칭호 |
+|------|------|
+| 첫 레시피 저장 | Weeknight Warrior |
+| 첫 별점 제출 (0점 스킵 제외) | K-Banchan Craftsman |
+| 첫 팔로우 | Fusion Alchemist |
+| 별점 제출 3회 | Trader Joe Explorer |
+
+해금 시 축하 화면이 뜹니다. Settings에서 장착 가능.
+
+**보안 규칙 (다시 Publish)**
+- `recipes`: 로그인한 사람 읽기 / 작성은 본인 authorId / 수정은 작성자 전체 또는 **별점 필드만** 또는 **remixCount만** 타인 가능 / 삭제는 작성자
+- `users`: 모두 읽기(로그인), 쓰기는 본인만
+- `usernames`: 읽기(로그인) / 생성은 본인 uid / 삭제는 본인 / 수정 불가
+- Storage: `users/{uid}/**`, `recipes/{uid}/**` 본인만 쓰기
+
+---
+
+### 3.9 인분 · 리믹스 · Messages
+
+**Servings**
+1. 상세에서 **Servings** +/- → 재료량이 비율로 바뀜 (단위 변환도 유지)
+2. 작성 시 **Servings (base)** 입력 (기본 2). 옛 글은 기본 2인분으로 취급
+
+**Remix**
+1. 상세 AppBar **Remix** → 내 계정으로 복사본 저장 (`title (remix)`, `parentRecipeId` 설정)
+2. Explore/My Log에 새 글 표시, 원글 `remixCount` +1
+3. Firestore Rules에 `remixCount` 단독 업데이트가 허용돼 있어야 함 (최종 rules Publish)
+
+**Messages**
+1. 프로필/상세 **Message**로 대화 시작 → Firestore `chats`에 저장
+2. 하단 Messages 탭에서 내 대화 목록 확인 (앱 껐다 켜도 유지)
+3. `firestore.rules`의 `chats` 규칙을 Publish해야 전송·목록이 동작
 
 ---
 
@@ -278,13 +355,17 @@ Cooking Mode를 **Done cooking**하면 바로 `RateRecipeScreen`이 열립니다
 - [x] Cooking Mode (PageView·타이머·Done cooking)
 - [x] 별점 대기 큐 (Settings) + Rate 화면(별·코멘트) + Done cooking 직후 표시
 - [x] CreateRecipeScreen (갤러리·다중 태그·fold 옵션)
-- [x] Title badge 장착 (Settings) + 해금 축하 화면(디버그)
+- [x] Title badge 장착 + 활동 해금 (첫 글/별점/팔로우/3회 요리)
 - [x] Debug hub FAB (화면 네비게이션)
-- [ ] Google 로그인 / 온보딩
-- [ ] Firestore 연동
-- [ ] 인분(Servings) 조절
-- [ ] 리믹스 UI
-- [ ] 칭호 해금 조건(실제 업적 연동)
+- [x] Firestore 레시피 CRUD (스트림 피드, 작성, 별점, 시드, Mock 폴백)
+- [x] 유저 프로필 Firestore + awaiting `pendingRatingIds`
+- [x] Firebase Storage 사진 업로드
+- [x] Friends = followingUids + Detail Follow
+- [x] Firestore/Storage 보안 규칙 강화
+- [x] 인분(Servings) 조절 (상세 스케일)
+- [x] 리믹스 (Fork + remixCount)
+- [x] Messages Firestore 저장 (chats + messages)
+- [ ] 푸시 알림
 
 ---
 

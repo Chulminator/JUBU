@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
-import '../../recipe/views/recipe_feed_screen.dart';
 import '../providers/user_provider.dart';
 import '../services/auth_service.dart';
 
@@ -34,6 +33,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   late bool _preferImperial;
   late Set<String> _selectedCuisines;
   bool _prefsLoaded = false;
+  bool _saving = false;
+  String? _usernameError;
 
   @override
   void initState() {
@@ -65,31 +66,46 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     super.dispose();
   }
 
-  void _save() {
-    final name = _nickname.text.trim();
-    context.read<UserProvider>().updatePreferences(
-          username: name.isEmpty ? 'Chef' : name,
-          preferImperial: _preferImperial,
-          preferredCuisines: _selectedCuisines.toList(),
-        );
-
-    final AuthService auth = context.read<AuthService>();
-    if (auth.needsOnboarding) {
-      // Stay under AuthGate; flag clear → Feed.
-      auth.completeOnboarding();
+  Future<void> _save() async {
+    if (_saving) {
+      return;
+    }
+    final UserProvider profile = context.read<UserProvider>();
+    final String? usernameError = await profile.checkUsername(_nickname.text);
+    if (!mounted) {
+      return;
+    }
+    if (usernameError != null) {
+      setState(() => _usernameError = usernameError);
       return;
     }
 
-    if (widget.fromSettings) {
-      Navigator.of(context).pop();
-      return;
-    }
-
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(
-        builder: (_) => const RecipeFeedScreen(),
-      ),
+    setState(() {
+      _saving = true;
+      _usernameError = null;
+    });
+    final bool saved = await profile.updatePreferences(
+      username: _nickname.text.trim(),
+      preferImperial: _preferImperial,
+      preferredCuisines: _selectedCuisines.toList(),
     );
+    if (!mounted) {
+      return;
+    }
+    setState(() => _saving = false);
+    if (!saved) {
+      setState(() {
+        _usernameError =
+            'Could not save. Username may be taken — try another.';
+      });
+      return;
+    }
+
+    // AuthGate rebuilds to feed when onboarding/profile flags clear.
+    context.read<AuthService>().completeOnboarding();
+    if (widget.fromSettings && mounted) {
+      Navigator.of(context).pop();
+    }
   }
 
   @override
@@ -107,11 +123,23 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         children: <Widget>[
           Text('Username', style: AppTextStyles.subtitle),
           const SizedBox(height: 8),
+          Text(
+            '3–20 characters. Letters, numbers, underscore. Must be unique.',
+            style: AppTextStyles.bodySmall,
+          ),
+          const SizedBox(height: 8),
           TextField(
             controller: _nickname,
             style: AppTextStyles.body,
+            textInputAction: TextInputAction.done,
+            onChanged: (_) {
+              if (_usernameError != null) {
+                setState(() => _usernameError = null);
+              }
+            },
             decoration: InputDecoration(
-              hintText: 'Your username',
+              hintText: 'your_username',
+              errorText: _usernameError,
               filled: true,
               fillColor: AppColors.cardBackground,
               border: OutlineInputBorder(
@@ -180,22 +208,32 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
-              onPressed: _save,
+              onPressed: _saving ? null : _save,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 foregroundColor: AppColors.onPrimary,
+                disabledBackgroundColor: AppColors.primaryLight,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              child: Text(
-                widget.fromSettings ? 'Save' : 'Start JUBU',
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+              child: _saving
+                  ? const SizedBox(
+                      height: 22,
+                      width: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.onPrimary,
+                      ),
+                    )
+                  : Text(
+                      widget.fromSettings ? 'Save' : 'Start JUBU',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
             ),
           ),
         ],

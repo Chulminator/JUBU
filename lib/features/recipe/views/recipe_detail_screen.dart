@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -7,10 +8,14 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
 import '../../../core/utils/unit_converter.dart';
 import '../../auth/providers/user_provider.dart';
+import '../../auth/views/title_badge_unlock_screen.dart';
 import '../../cooking_mode/views/cooking_mode_screen.dart';
+import '../../messages/views/messages_screen.dart';
+import 'cook_profile_screen.dart';
 import '../models/recipe_model.dart';
+import '../services/recipe_service.dart';
 
-/// Vertical recipe detail: overview, ingredients, steps.
+/// Vertical recipe detail: overview, servings scaler, ingredients, steps.
 class RecipeDetailScreen extends StatefulWidget {
   const RecipeDetailScreen({super.key, required this.recipe});
 
@@ -21,6 +26,21 @@ class RecipeDetailScreen extends StatefulWidget {
 }
 
 class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
+  late int _servings;
+  bool _remixBusy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _servings = widget.recipe.servings < 1 ? 2 : widget.recipe.servings;
+  }
+
+  double get _scale {
+    final int base =
+        widget.recipe.servings < 1 ? 2 : widget.recipe.servings;
+    return _servings / base;
+  }
+
   Widget _coverImage() {
     final url = widget.recipe.imageUrl;
     if (url.startsWith('/') || url.contains(':\\') || !url.startsWith('http')) {
@@ -41,11 +61,52 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
     );
   }
 
+  Future<void> _remix() async {
+    if (_remixBusy) {
+      return;
+    }
+    final String? uid = FirebaseAuth.instance.currentUser?.uid;
+    final user = context.read<UserProvider>().currentUser;
+    if (uid == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sign in to remix.')),
+      );
+      return;
+    }
+    setState(() => _remixBusy = true);
+    try {
+      await RecipeService.instance.remixRecipe(
+        source: widget.recipe,
+        uid: uid,
+        username: user.username,
+        authorTitle: user.equippedTitle,
+      );
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Remix saved to your cook log.')),
+      );
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Remix failed: $e', maxLines: 4)),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _remixBusy = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final recipe = widget.recipe;
     final isImperial =
         context.watch<UserProvider>().currentUser.preferImperial;
+    final int baseServings = recipe.servings < 1 ? 2 : recipe.servings;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -53,6 +114,15 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
         backgroundColor: AppColors.primary,
         foregroundColor: AppColors.onPrimary,
         title: Text(recipe.title),
+        actions: <Widget>[
+          TextButton(
+            onPressed: _remixBusy ? null : _remix,
+            child: Text(
+              _remixBusy ? '…' : 'Remix',
+              style: const TextStyle(color: AppColors.onPrimary),
+            ),
+          ),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
@@ -69,17 +139,44 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
           Text(recipe.title, style: AppTextStyles.title),
           const SizedBox(height: 6),
           Text(
-            '${recipe.cookingTimeMinutes} min · ${recipe.category}',
+            '${recipe.cookingTimeMinutes} min · ${recipe.category}'
+            '${recipe.remixCount > 0 ? ' · ${recipe.remixCount} remixes' : ''}',
             style: AppTextStyles.bodySmall,
           ),
+          if (recipe.parentRecipeId != null) ...<Widget>[
+            const SizedBox(height: 4),
+            Text(
+              'Remixed from another cook',
+              style: AppTextStyles.bodySmall.copyWith(
+                color: AppColors.secondary,
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           Row(
             children: <Widget>[
               Expanded(
-                child: Text(
-                  '@${recipe.username}',
-                  style: AppTextStyles.body.copyWith(
-                    fontWeight: FontWeight.w600,
+                child: GestureDetector(
+                  onTap: () {
+                    if (recipe.authorId.trim().isEmpty) {
+                      return;
+                    }
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => CookProfileScreen(
+                          authorId: recipe.authorId,
+                          fallbackUsername: recipe.username,
+                        ),
+                      ),
+                    );
+                  },
+                  child: Text(
+                    '@${recipe.username}',
+                    style: AppTextStyles.body.copyWith(
+                      fontWeight: FontWeight.w600,
+                      decoration: TextDecoration.underline,
+                      decorationColor: AppColors.textSecondary,
+                    ),
                   ),
                 ),
               ),
@@ -94,6 +191,78 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
                   ),
                 ),
             ],
+          ),
+          Builder(
+            builder: (BuildContext context) {
+              final UserProvider users = context.watch<UserProvider>();
+              final String me = users.currentUser.uid;
+              if (recipe.authorId.isEmpty || recipe.authorId == me) {
+                return const SizedBox.shrink();
+              }
+              final bool following = users.isFollowing(recipe.authorId);
+              return Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  children: <Widget>[
+                    OutlinedButton(
+                      onPressed: () async {
+                        final bool hadFollowBadge = users.currentUser.titleBadges
+                            .contains('Fusion Alchemist');
+                        final bool saved =
+                            await users.toggleFollow(recipe.authorId);
+                        if (!context.mounted) {
+                          return;
+                        }
+                        if (!saved) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Could not update follow.'),
+                            ),
+                          );
+                          return;
+                        }
+                        final bool unlocked = !hadFollowBadge &&
+                            users.currentUser.titleBadges
+                                .contains('Fusion Alchemist');
+                        if (unlocked) {
+                          await Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const TitleBadgeUnlockScreen(
+                                badgeName: 'Fusion Alchemist',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.primary,
+                        side: const BorderSide(color: AppColors.primary),
+                      ),
+                      child: Text(following ? 'Following' : 'Follow'),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ChatThreadScreen(
+                              peerName: recipe.username,
+                              peerId: recipe.authorId,
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                      label: const Text('Message'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.primary,
+                        side: const BorderSide(color: AppColors.primary),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
           const SizedBox(height: 8),
           Row(
@@ -154,13 +323,45 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
               ),
             ),
           ],
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
+          Text('Servings', style: AppTextStyles.subtitle),
+          const SizedBox(height: 8),
+          Row(
+            children: <Widget>[
+              IconButton(
+                onPressed: _servings <= 1
+                    ? null
+                    : () => setState(() => _servings -= 1),
+                icon: const Icon(Icons.remove_circle_outline),
+                color: AppColors.primary,
+              ),
+              Text(
+                '$_servings',
+                style: AppTextStyles.title.copyWith(fontSize: 22),
+              ),
+              IconButton(
+                onPressed: () => setState(() => _servings += 1),
+                icon: const Icon(Icons.add_circle_outline),
+                color: AppColors.primary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Base recipe is $baseServings serving'
+                  '${baseServings == 1 ? '' : 's'}',
+                  style: AppTextStyles.bodySmall,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
           Text('Ingredients', style: AppTextStyles.subtitle),
           const SizedBox(height: 10),
           ...recipe.ingredients.map(
             (Ingredient ing) => _IngredientTile(
               ingredient: ing,
               isImperial: isImperial,
+              scale: _scale,
             ),
           ),
           const SizedBox(height: 16),
@@ -216,10 +417,12 @@ class _IngredientTile extends StatelessWidget {
   const _IngredientTile({
     required this.ingredient,
     required this.isImperial,
+    required this.scale,
   });
 
   final Ingredient ingredient;
   final bool isImperial;
+  final double scale;
 
   @override
   Widget build(BuildContext context) {
@@ -278,10 +481,11 @@ class _IngredientTile extends StatelessWidget {
     }
     return (
       amount: UnitConverter.convert(
-        amount: ingredient.amount,
-        fromUnit: from,
-        toUnit: to,
-      ),
+            amount: ingredient.amount,
+            fromUnit: from,
+            toUnit: to,
+          ) *
+          scale,
       unit: to,
     );
   }
@@ -299,6 +503,27 @@ class _StepRow extends StatelessWidget {
   final String instruction;
   final int? timerMinutes;
   final String? imagePath;
+
+  Widget _stepImage(String path) {
+    if (path.startsWith('http')) {
+      return Image.network(
+        path,
+        height: 120,
+        width: double.infinity,
+        fit: BoxFit.cover,
+        errorBuilder: (BuildContext context, Object error, StackTrace? stackTrace) =>
+            const SizedBox.shrink(),
+      );
+    }
+    return Image.file(
+      File(path),
+      height: 120,
+      width: double.infinity,
+      fit: BoxFit.cover,
+      errorBuilder: (BuildContext context, Object error, StackTrace? stackTrace) =>
+          const SizedBox.shrink(),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -350,15 +575,7 @@ class _StepRow extends StatelessWidget {
                     const SizedBox(height: 8),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(8),
-                      child: Image.file(
-                        File(imagePath!),
-                        height: 120,
-                        width: double.infinity,
-                        fit: BoxFit.cover,
-                        errorBuilder: (BuildContext context, Object error,
-                                StackTrace? stackTrace) =>
-                            const SizedBox.shrink(),
-                      ),
+                      child: _stepImage(imagePath!),
                     ),
                   ],
                 ],

@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -11,9 +13,13 @@ import '../../auth/providers/user_provider.dart';
 import '../../auth/services/auth_service.dart';
 import '../../auth/views/onboarding_screen.dart';
 import '../../debug/views/debug_hub_screen.dart';
+import '../../messages/views/messages_screen.dart';
 import '../models/recipe_model.dart';
 import '../services/mock_recipe_service.dart';
+import '../services/recipe_service.dart';
+import '../services/storage_service.dart';
 import 'create_recipe_screen.dart';
+import 'cook_profile_screen.dart';
 import 'pending_ratings_screen.dart';
 import 'recipe_detail_screen.dart';
 
@@ -27,6 +33,72 @@ class RecipeFeedScreen extends StatefulWidget {
 
 class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  StreamSubscription<List<RecipeModel>>? _recipesSub;
+  List<RecipeModel> _recipes = const <RecipeModel>[];
+  List<RecipeModel> _myRecipes = const <RecipeModel>[];
+  bool _useMock = false;
+  bool _seedAttempted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _recipesSub = RecipeService.instance.getRecipesStream().listen(
+      (List<RecipeModel> list) async {
+        if (list.isEmpty && !_seedAttempted) {
+          _seedAttempted = true;
+          try {
+            await RecipeService.instance.seedInitialDataIfEmpty();
+          } catch (_) {
+            if (mounted) {
+              setState(() => _useMock = true);
+            }
+          }
+          return;
+        }
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _useMock = false;
+          _recipes = list;
+        });
+        await _loadMyRecipes();
+      },
+      onError: (Object _) {
+        if (mounted) {
+          setState(() => _useMock = true);
+        }
+      },
+    );
+  }
+
+  Future<void> _loadMyRecipes() async {
+    if (_useMock) {
+      return;
+    }
+    final String? uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) {
+      if (mounted) {
+        setState(() => _myRecipes = const <RecipeModel>[]);
+      }
+      return;
+    }
+    try {
+      final List<RecipeModel> mine =
+          await RecipeService.instance.getMyRecipes(uid);
+      if (mounted) {
+        setState(() => _myRecipes = mine);
+      }
+    } catch (_) {
+      // Keep the last My Log list. Feed itself falls back only on stream error.
+    }
+  }
+
+  @override
+  void dispose() {
+    _recipesSub?.cancel();
+    super.dispose();
+  }
 
   Future<void> _openCreateRecipe() async {
     await Navigator.of(context).push(
@@ -35,14 +107,21 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
       ),
     );
     if (mounted) {
-      setState(() {});
+      await _loadMyRecipes();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final recipes = MockRecipeService.getRecipes();
-    final myRecipes = MockRecipeService.getMyRecipes();
+    final List<String> following =
+        context.watch<UserProvider>().currentUser.followingUids;
+    final List<RecipeModel> recipes =
+        _useMock ? MockRecipeService.getRecipes() : _recipes;
+    final List<RecipeModel> friendsRecipes = recipes
+        .where((RecipeModel r) => following.contains(r.authorId))
+        .toList(growable: false);
+    final List<RecipeModel> myRecipes =
+        _useMock ? MockRecipeService.getMyRecipes() : _myRecipes;
     final photoUrl =
         context.watch<UserProvider>().currentUser.photoUrl.trim();
 
@@ -80,9 +159,9 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
           children: <Widget>[
             TabBarView(
               children: <Widget>[
-                _RecipeOnlyMetaList(recipes: recipes),
+                _FriendsFeedView(recipes: friendsRecipes),
                 _RecipeOnlyMetaGrid(recipes: recipes),
-                const _MessagesPlaceholder(),
+                const MessagesScreen(),
                 _MyLogView(recipes: myRecipes),
               ],
             ),
@@ -153,13 +232,41 @@ class _SettingsEndDrawer extends StatelessWidget {
     if (file == null || !context.mounted) {
       return;
     }
-    context.read<UserProvider>().updatePreferences(photoUrl: file.path);
+    final String uid = context.read<UserProvider>().currentUser.uid;
+    String url = file.path;
+    try {
+      url = await StorageService.instance.uploadUserFile(
+        uid: uid,
+        localPath: file.path,
+        folder: 'avatar',
+      );
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Photo upload failed: $e', maxLines: 6),
+            duration: const Duration(seconds: 8),
+          ),
+        );
+      }
+      return;
+    }
+    if (!context.mounted) {
+      return;
+    }
+    final bool saved =
+        await context.read<UserProvider>().updatePreferences(photoUrl: url);
+    if (!saved && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save your profile.')),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final user = context.watch<UserProvider>().currentUser;
-    final int pendingCount = MockRecipeService.getPendingRatings().length;
+    final int pendingCount = user.pendingRatingIds.length;
 
     return Drawer(
       backgroundColor: AppColors.cardBackground,
@@ -246,8 +353,17 @@ class _SettingsEndDrawer extends StatelessWidget {
               trailing: user.equippedTitle == null
                   ? const Icon(Icons.check, color: AppColors.primary)
                   : null,
-              onTap: () {
-                context.read<UserProvider>().setEquippedTitle(null);
+              onTap: () async {
+                final bool saved = await context
+                    .read<UserProvider>()
+                    .setEquippedTitle(null);
+                if (!saved && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Could not save your profile.'),
+                    ),
+                  );
+                }
               },
             ),
             ...user.titleBadges.map(
@@ -256,8 +372,17 @@ class _SettingsEndDrawer extends StatelessWidget {
                 trailing: user.equippedTitle == badge
                     ? const Icon(Icons.check, color: AppColors.primary)
                     : null,
-                onTap: () {
-                  context.read<UserProvider>().setEquippedTitle(badge);
+                onTap: () async {
+                  final bool saved = await context
+                      .read<UserProvider>()
+                      .setEquippedTitle(badge);
+                  if (!saved && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Could not save your profile.'),
+                      ),
+                    );
+                  }
                 },
               ),
             ),
@@ -266,18 +391,20 @@ class _SettingsEndDrawer extends StatelessWidget {
               leading: const Icon(Icons.person_off_outlined),
               title: const Text('Deactivate account'),
               subtitle: Text(
-                'Sign out and pause this account (mock)',
+                'Delete your profile and sign out permanently',
                 style: AppTextStyles.bodySmall,
               ),
               onTap: () async {
+                final AuthService auth = context.read<AuthService>();
+                final UserProvider profile = context.read<UserProvider>();
                 final bool? confirmed = await showDialog<bool>(
                   context: context,
                   builder: (BuildContext dialogContext) {
                     return AlertDialog(
                       title: const Text('Deactivate account?'),
                       content: const Text(
-                        'This mock flow signs you out. '
-                        'Cloud deactivate comes later with Firebase.',
+                        'This deletes your JUBU profile and username. '
+                        'Google may ask you to sign in again to confirm.',
                       ),
                       actions: <Widget>[
                         TextButton(
@@ -286,10 +413,32 @@ class _SettingsEndDrawer extends StatelessWidget {
                           child: const Text('Cancel'),
                         ),
                         TextButton(
-                          onPressed: () =>
-                              Navigator.of(dialogContext).pop(true),
+                          onPressed: () async {
+                            // Reauth here so web Google popup stays allowed.
+                            try {
+                              await auth.reauthenticateForDeactivate();
+                              if (dialogContext.mounted) {
+                                Navigator.of(dialogContext).pop(true);
+                              }
+                            } catch (e) {
+                              if (!dialogContext.mounted) {
+                                return;
+                              }
+                              Navigator.of(dialogContext).pop(false);
+                              final String detail = e is FirebaseAuthException
+                                  ? (e.message ?? e.code)
+                                  : e.toString();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Could not confirm account: $detail',
+                                  ),
+                                ),
+                              );
+                            }
+                          },
                           child: Text(
-                            'Deactivate',
+                            'Delete account',
                             style: TextStyle(color: AppColors.error),
                           ),
                         ),
@@ -301,7 +450,27 @@ class _SettingsEndDrawer extends StatelessWidget {
                   return;
                 }
                 Navigator.of(context).pop();
-                await context.read<AuthService>().signOut();
+                try {
+                  await auth.deactivateAccount(
+                    deleteProfile: profile.deleteAccountData,
+                  );
+                } catch (e) {
+                  if (!context.mounted) {
+                    return;
+                  }
+                  // Profile may already be gone — still leave the session.
+                  try {
+                    await auth.signOut();
+                  } catch (_) {}
+                  final String detail = e is FirebaseAuthException
+                      ? (e.message ?? e.code)
+                      : e.toString();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Deactivate failed: $detail'),
+                    ),
+                  );
+                }
               },
             ),
             ListTile(
@@ -419,38 +588,6 @@ class _ForkKnifeLoaderState extends State<_ForkKnifeLoader>
   }
 }
 
-/// Placeholder until messaging is implemented.
-class _MessagesPlaceholder extends StatelessWidget {
-  const _MessagesPlaceholder();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(
-              Icons.chat_bubble_outline,
-              size: 48,
-              color: AppColors.textSecondary.withValues(alpha: 0.7),
-            ),
-            const SizedBox(height: 12),
-            Text('Messages', style: AppTextStyles.subtitle),
-            const SizedBox(height: 6),
-            Text(
-              'Coming soon — chat with cooks you follow.',
-              textAlign: TextAlign.center,
-              style: AppTextStyles.bodySmall,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// Feed card: photo + meta (home) or photo-only (explore).
 class _RecipeMetaCard extends StatelessWidget {
   const _RecipeMetaCard({
@@ -554,13 +691,29 @@ class _RecipeMetaCard extends StatelessWidget {
                         ),
                       ),
                       Expanded(
-                        child: Text(
-                          '@${recipe.username}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.right,
-                          style: AppTextStyles.bodySmall.copyWith(
-                            fontWeight: FontWeight.w600,
+                        child: GestureDetector(
+                          onTap: () {
+                            if (recipe.authorId.trim().isEmpty) {
+                              return;
+                            }
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => CookProfileScreen(
+                                  authorId: recipe.authorId,
+                                  fallbackUsername: recipe.username,
+                                ),
+                              ),
+                            );
+                          },
+                          child: Text(
+                            '@${recipe.username}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.right,
+                            style: AppTextStyles.bodySmall.copyWith(
+                              fontWeight: FontWeight.w600,
+                              decoration: TextDecoration.underline,
+                            ),
                           ),
                         ),
                       ),
@@ -865,6 +1018,29 @@ class _RecipeOnlyMetaGridState extends State<_RecipeOnlyMetaGrid>
         ),
       ],
     );
+  }
+}
+
+class _FriendsFeedView extends StatelessWidget {
+  const _FriendsFeedView({required this.recipes});
+
+  final List<RecipeModel> recipes;
+
+  @override
+  Widget build(BuildContext context) {
+    if (recipes.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            'Follow cooks from a recipe detail page.\nTheir posts show up here.',
+            textAlign: TextAlign.center,
+            style: AppTextStyles.bodySmall,
+          ),
+        ),
+      );
+    }
+    return _RecipeOnlyMetaList(recipes: recipes);
   }
 }
 

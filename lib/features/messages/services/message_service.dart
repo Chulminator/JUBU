@@ -1,0 +1,148 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+/// One chat message in a thread.
+class ChatMessage {
+  const ChatMessage({
+    required this.id,
+    required this.senderId,
+    required this.text,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String senderId;
+  final String text;
+  final DateTime createdAt;
+
+  factory ChatMessage.fromFirestore(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    final Map<String, dynamic> data = doc.data() ?? <String, dynamic>{};
+    final Object? created = data['createdAt'];
+    return ChatMessage(
+      id: doc.id,
+      senderId: data['senderId'] as String? ?? '',
+      text: data['text'] as String? ?? '',
+      createdAt: created is Timestamp ? created.toDate() : DateTime.now(),
+    );
+  }
+}
+
+/// Inbox row for a chat the current user participates in.
+class ChatThreadSummary {
+  const ChatThreadSummary({
+    required this.chatId,
+    required this.peerId,
+    required this.peerName,
+    required this.lastMessage,
+    required this.updatedAt,
+  });
+
+  final String chatId;
+  final String peerId;
+  final String peerName;
+  final String lastMessage;
+  final DateTime updatedAt;
+}
+
+/// Firestore chats: `chats/{chatId}` + `messages` subcollection.
+class MessageService {
+  MessageService._();
+
+  static final MessageService instance = MessageService._();
+
+  final FirebaseFirestore _db = FirebaseFirestore.instance;
+
+  CollectionReference<Map<String, dynamic>> get _chats =>
+      _db.collection('chats');
+
+  /// Stable id for a 1:1 chat (order-independent).
+  String chatIdFor(String uidA, String uidB) {
+    final List<String> ids = <String>[uidA, uidB]..sort();
+    return '${ids[0]}_${ids[1]}';
+  }
+
+  Stream<List<ChatMessage>> watchMessages(String chatId) {
+    return _chats
+        .doc(chatId)
+        .collection('messages')
+        .orderBy('createdAt', descending: false)
+        .snapshots()
+        .map(
+          (QuerySnapshot<Map<String, dynamic>> snap) =>
+              snap.docs.map(ChatMessage.fromFirestore).toList(growable: false),
+        );
+  }
+
+  Stream<List<ChatThreadSummary>> watchInbox(String myUid) {
+    return _chats
+        .where('participantIds', arrayContains: myUid)
+        .snapshots()
+        .map((QuerySnapshot<Map<String, dynamic>> snap) {
+      final List<ChatThreadSummary> list = snap.docs.map((doc) {
+        final Map<String, dynamic> data = doc.data();
+        final List<String> participants =
+            (data['participantIds'] as List<dynamic>?)
+                    ?.map((dynamic e) => e.toString())
+                    .toList() ??
+                const <String>[];
+        final String peerId = participants.firstWhere(
+          (String id) => id != myUid,
+          orElse: () => '',
+        );
+        final Object? updated = data['updatedAt'];
+        return ChatThreadSummary(
+          chatId: doc.id,
+          peerId: peerId,
+          peerName: data['peerNames'] is Map
+              ? ((data['peerNames'] as Map)[peerId]?.toString() ?? 'Cook')
+              : 'Cook',
+          lastMessage: data['lastMessage'] as String? ?? '',
+          updatedAt:
+              updated is Timestamp ? updated.toDate() : DateTime.now(),
+        );
+      }).toList();
+      list.sort(
+        (ChatThreadSummary a, ChatThreadSummary b) =>
+            b.updatedAt.compareTo(a.updatedAt),
+      );
+      return list;
+    });
+  }
+
+  /// Creates/updates the chat doc and appends a message.
+  Future<void> sendMessage({
+    required String myUid,
+    required String myName,
+    required String peerId,
+    required String peerName,
+    required String text,
+  }) async {
+    final String clean = text.trim();
+    if (clean.isEmpty || myUid.isEmpty || peerId.isEmpty) {
+      return;
+    }
+    final String chatId = chatIdFor(myUid, peerId);
+    final DocumentReference<Map<String, dynamic>> chatRef = _chats.doc(chatId);
+    final Timestamp now = Timestamp.now();
+
+    await chatRef.set(
+      <String, dynamic>{
+        'participantIds': <String>[myUid, peerId]..sort(),
+        'peerNames': <String, String>{
+          myUid: myName,
+          peerId: peerName,
+        },
+        'lastMessage': clean,
+        'updatedAt': now,
+      },
+      SetOptions(merge: true),
+    );
+
+    await chatRef.collection('messages').add(<String, dynamic>{
+      'senderId': myUid,
+      'text': clean,
+      'createdAt': now,
+    });
+  }
+}

@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
+import '../../auth/providers/user_provider.dart';
 import '../../recipe/models/recipe_model.dart';
 import '../../recipe/services/mock_recipe_service.dart';
 import '../../recipe/views/rate_recipe_screen.dart';
@@ -113,7 +115,11 @@ class _CookingModeScreenState extends State<CookingModeScreen> {
   }
 
   Future<void> _onComplete() async {
-    MockRecipeService.addPendingRating(widget.recipe.id);
+    MockRecipeService.addPendingRating(
+      widget.recipe.id,
+      recipe: widget.recipe,
+    );
+    await context.read<UserProvider>().addPendingRating(widget.recipe.id);
     if (!mounted) {
       return;
     }

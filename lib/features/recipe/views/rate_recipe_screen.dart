@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
+import '../../auth/providers/user_provider.dart';
+import '../../auth/views/title_badge_unlock_screen.dart';
 import '../models/recipe_model.dart';
 import '../services/mock_recipe_service.dart';
+import '../services/recipe_service.dart';
 
 /// Star rating + optional short comment (~20 words) after cooking.
 ///
 /// Defaults to 0 stars. Submit with 0 + empty comment keeps the recipe in
-/// the awaiting-rating queue instead of saving a rating.
+/// the awaiting-rating queue (on the user profile) instead of saving a rating.
 class RateRecipeScreen extends StatefulWidget {
   const RateRecipeScreen({super.key, required this.recipe});
 
@@ -21,6 +25,7 @@ class RateRecipeScreen extends StatefulWidget {
 class _RateRecipeScreenState extends State<RateRecipeScreen> {
   double _score = 0;
   final TextEditingController _comment = TextEditingController();
+  bool _busy = false;
 
   static const int maxWords = 20;
 
@@ -38,7 +43,10 @@ class _RateRecipeScreenState extends State<RateRecipeScreen> {
     return t.split(RegExp(r'\s+')).where((String w) => w.isNotEmpty).length;
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_busy) {
+      return;
+    }
     if (_wordCount > maxWords) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Comment max is 20 words.')),
@@ -47,18 +55,59 @@ class _RateRecipeScreenState extends State<RateRecipeScreen> {
     }
 
     final String comment = _comment.text.trim();
-    // Skip rating: stay in awaiting queue.
+    final UserProvider users = context.read<UserProvider>();
+
+    // Skip rating: stay in the account awaiting queue.
     if (_score <= 0 && comment.isEmpty) {
-      MockRecipeService.addPendingRating(widget.recipe.id);
+      MockRecipeService.addPendingRating(
+        widget.recipe.id,
+        recipe: widget.recipe,
+      );
+      await users.addPendingRating(widget.recipe.id);
+      if (!mounted) {
+        return;
+      }
       Navigator.of(context).pop(false);
       return;
     }
 
-    MockRecipeService.submitPendingRating(
-      widget.recipe.id,
-      _score,
-      comment: comment,
-    );
+    setState(() => _busy = true);
+    try {
+      await RecipeService.instance.updateRecipeRating(
+        widget.recipe.id,
+        _score,
+        comment,
+      );
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not save your rating. Try again.'),
+        ),
+      );
+      return;
+    }
+
+    await users.clearPendingRating(widget.recipe.id);
+    MockRecipeService.clearPending(widget.recipe.id);
+    final String? unlocked = await users.onCookRated();
+
+    if (!mounted) {
+      return;
+    }
+    if (unlocked != null) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => TitleBadgeUnlockScreen(badgeName: unlocked),
+        ),
+      );
+    }
+    if (!mounted) {
+      return;
+    }
     Navigator.of(context).pop(true);
   }
 
@@ -94,13 +143,14 @@ class _RateRecipeScreenState extends State<RateRecipeScreen> {
               final bool filled = _score >= i + 1;
               final bool half = !filled && _score >= i + 0.5;
               return IconButton(
-                onPressed: () {
-                  final double tapped = (i + 1).toDouble();
-                  setState(() {
-                    // Tap the current filled star again to clear to 0.
-                    _score = (_score == tapped) ? 0 : tapped;
-                  });
-                },
+                onPressed: _busy
+                    ? null
+                    : () {
+                        final double tapped = (i + 1).toDouble();
+                        setState(() {
+                          _score = (_score == tapped) ? 0 : tapped;
+                        });
+                      },
                 icon: Icon(
                   half
                       ? Icons.star_half_rounded
@@ -124,7 +174,7 @@ class _RateRecipeScreenState extends State<RateRecipeScreen> {
             max: 5,
             divisions: 10,
             activeColor: AppColors.swapHighlight,
-            onChanged: (double v) => setState(() => _score = v),
+            onChanged: _busy ? null : (double v) => setState(() => _score = v),
           ),
           const SizedBox(height: 12),
           Text(
@@ -135,6 +185,7 @@ class _RateRecipeScreenState extends State<RateRecipeScreen> {
           TextField(
             controller: _comment,
             maxLines: 4,
+            enabled: !_busy,
             style: AppTextStyles.body,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
@@ -151,7 +202,7 @@ class _RateRecipeScreenState extends State<RateRecipeScreen> {
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
-              onPressed: _submit,
+              onPressed: _busy ? null : _submit,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 foregroundColor: AppColors.onPrimary,
@@ -160,9 +211,9 @@ class _RateRecipeScreenState extends State<RateRecipeScreen> {
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              child: const Text(
-                'Submit',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              child: Text(
+                _busy ? 'Saving…' : 'Submit',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               ),
             ),
           ),

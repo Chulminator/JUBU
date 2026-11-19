@@ -2,6 +2,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import 'user_service.dart';
+
 /// Firebase Auth wrapper (Google + anonymous guest).
 class AuthService extends ChangeNotifier {
   AuthService({
@@ -10,19 +12,15 @@ class AuthService extends ChangeNotifier {
   })  : _auth = firebaseAuth ?? FirebaseAuth.instance,
         _googleSignInOverride = googleSignIn;
 
-  /// OAuth Web client ID (Firebase / Google Cloud).
-  /// Used as [GoogleSignIn.serverClientId] on Android.
   static const String webClientId =
       '190539958945-3mlsuhrdgkh1qof78nrllo0ti74pcajj.apps.googleusercontent.com';
 
-  /// Fixed dev port — register this origin in Google Cloud Console (see PROJECT_MANUAL).
   static const int webDevPort = 7357;
 
   final FirebaseAuth _auth;
   final GoogleSignIn? _googleSignInOverride;
   GoogleSignIn? _googleSignInLazy;
 
-  /// Lazy so constructing [AuthService] does not crash on web before meta/clientId.
   GoogleSignIn get _googleSignIn {
     final GoogleSignIn? override = _googleSignInOverride;
     if (override != null) {
@@ -34,15 +32,12 @@ class AuthService extends ChangeNotifier {
     );
   }
 
-  /// Set after Google sign-in when Firebase reports a brand-new account.
-  /// Cleared when onboarding finishes (see [completeOnboarding]).
   bool _needsOnboarding = false;
 
   bool get needsOnboarding => _needsOnboarding;
 
   User? get currentUser => _auth.currentUser;
 
-  /// Cached so [StreamBuilder] does not resubscribe every rebuild.
   late final Stream<User?> authStateChanges = _auth.authStateChanges();
 
   void completeOnboarding() {
@@ -53,21 +48,35 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Returns null when the user cancels the Google account picker.
-  ///
-  /// [forceOnboarding] — true for Sign up (always show preference setup).
-  /// false for Sign in (skip onboarding and go to the feed).
+  void requestOnboarding() {
+    _needsOnboarding = true;
+    notifyListeners();
+  }
+
+  /// [isSignUp] true → always go to profile setup.
+  /// false (Sign in) → setup only when no Firestore profile / empty username.
   Future<UserCredential?> signInWithGoogle({
-    bool forceOnboarding = false,
+    required bool isSignUp,
   }) async {
     try {
       final UserCredential? userCredential = kIsWeb
           ? await _signInWithGoogleWeb()
           : await _signInWithGoogleMobile();
-      if (userCredential == null) {
+      if (userCredential?.user == null) {
         return null;
       }
-      _needsOnboarding = forceOnboarding;
+
+      final String uid = userCredential!.user!.uid;
+      final existing = await UserService.instance.fetch(uid);
+      final bool missingProfile = existing == null ||
+          existing.username.trim().isEmpty;
+
+      if (isSignUp) {
+        _needsOnboarding = true;
+      } else {
+        // Sign in without an account → same setup flow as Sign up.
+        _needsOnboarding = missingProfile;
+      }
       notifyListeners();
       return userCredential;
     } on FirebaseAuthException {
@@ -100,7 +109,7 @@ class AuthService extends ChangeNotifier {
 
   Future<UserCredential> signInAnonymously() async {
     final UserCredential userCredential = await _auth.signInAnonymously();
-    _needsOnboarding = false;
+    _needsOnboarding = true;
     notifyListeners();
     return userCredential;
   }
@@ -110,11 +119,114 @@ class AuthService extends ChangeNotifier {
     if (!kIsWeb) {
       try {
         await _googleSignIn.signOut();
-      } catch (_) {
-        // Ignore Google sign-out failures (e.g. guest-only session).
-      }
+      } catch (_) {}
     }
     await _auth.signOut();
+    notifyListeners();
+  }
+
+  /// Call from a button press (keeps web Google popup ungated).
+  Future<void> reauthenticateForDeactivate() async {
+    final User? user = _auth.currentUser;
+    if (user == null || user.isAnonymous) {
+      return;
+    }
+    await _reauthenticate(user);
+  }
+
+  /// Deletes Firestore profile + Auth user, then signs out.
+  ///
+  /// Call [reauthenticateForDeactivate] from the confirm button first
+  /// (especially on web), then this method — avoids a second Google prompt.
+  Future<void> deactivateAccount({
+    required Future<void> Function() deleteProfile,
+  }) async {
+    User? user = _auth.currentUser;
+    if (user == null) {
+      return;
+    }
+
+    await deleteProfile();
+
+    try {
+      await user.delete();
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'requires-recent-login') {
+        await _reauthenticate(user);
+        user = _auth.currentUser;
+        if (user == null) {
+          throw FirebaseAuthException(
+            code: 'user-not-found',
+            message: 'Signed out during reauthentication',
+          );
+        }
+        await user.delete();
+      } else {
+        rethrow;
+      }
+    }
+
+    await _clearLocalSession();
+  }
+
+  Future<void> _reauthenticate(User user) async {
+    final bool isGoogle = user.providerData
+        .any((UserInfo p) => p.providerId == 'google.com');
+    if (!isGoogle) {
+      return;
+    }
+
+    if (kIsWeb) {
+      final GoogleAuthProvider provider = GoogleAuthProvider();
+      provider.addScope('email');
+      provider.addScope('profile');
+      await user.reauthenticateWithPopup(provider);
+      return;
+    }
+
+    // Force a fresh Google token (cached silent sign-in is not "recent").
+    try {
+      await _googleSignIn.disconnect();
+    } catch (_) {
+      try {
+        await _googleSignIn.signOut();
+      } catch (_) {}
+    }
+
+    final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
+    if (googleUser == null) {
+      throw FirebaseAuthException(
+        code: 'user-cancelled',
+        message: 'Reauthentication cancelled',
+      );
+    }
+    final GoogleSignInAuthentication googleAuth =
+        await googleUser.authentication;
+    if (googleAuth.idToken == null && googleAuth.accessToken == null) {
+      throw FirebaseAuthException(
+        code: 'missing-google-token',
+        message: 'Google did not return a token. Try Sign in again first.',
+      );
+    }
+    final OAuthCredential credential = GoogleAuthProvider.credential(
+      accessToken: googleAuth.accessToken,
+      idToken: googleAuth.idToken,
+    );
+    await user.reauthenticateWithCredential(credential);
+  }
+
+  Future<void> _clearLocalSession() async {
+    _needsOnboarding = false;
+    if (!kIsWeb) {
+      try {
+        await _googleSignIn.signOut();
+      } catch (_) {}
+    }
+    try {
+      if (_auth.currentUser != null) {
+        await _auth.signOut();
+      }
+    } catch (_) {}
     notifyListeners();
   }
 }

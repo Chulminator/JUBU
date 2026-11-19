@@ -99,15 +99,29 @@ class DebugHubScreen extends StatelessWidget {
             Icons.emoji_events_outlined,
             () async {
               const String badge = 'Midnight Fryer';
-              final bool isNew =
-                  context.read<UserProvider>().unlockTitleBadge(badge);
+              final String? unlocked = await context
+                  .read<UserProvider>()
+                  .unlockTitleBadge(badge);
               if (!context.mounted) {
+                return;
+              }
+              if (unlocked == null &&
+                  !context
+                      .read<UserProvider>()
+                      .currentUser
+                      .titleBadges
+                      .contains(badge)) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Could not save your profile.'),
+                  ),
+                );
                 return;
               }
               await _push(
                 context,
                 TitleBadgeUnlockScreen(
-                  badgeName: isNew ? badge : '$badge (already had)',
+                  badgeName: unlocked ?? '$badge (already had)',
                 ),
               );
             },

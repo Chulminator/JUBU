@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../recipe/views/recipe_feed_screen.dart';
+import '../providers/user_provider.dart';
 import '../services/auth_service.dart';
 import 'login_screen.dart';
 import 'onboarding_screen.dart';
@@ -42,7 +43,37 @@ class AuthGate extends StatelessWidget {
           return const LoginScreen();
         }
 
-        if (auth.needsOnboarding) {
+        final UserProvider profile = context.watch<UserProvider>();
+        if (!profile.isReadyFor(user.uid)) {
+          return Scaffold(
+            backgroundColor: AppColors.background,
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: profile.loadError == null
+                    ? const CircularProgressIndicator(
+                        color: AppColors.primary,
+                      )
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            profile.loadError!,
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 16),
+                          TextButton(
+                            onPressed: profile.retry,
+                            child: const Text('Retry'),
+                          ),
+                        ],
+                      ),
+              ),
+            ),
+          );
+        }
+
+        if (auth.needsOnboarding || profile.needsProfileSetup) {
           return const OnboardingScreen();
         }
 

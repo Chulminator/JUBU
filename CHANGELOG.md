@@ -11,6 +11,145 @@ JUBU 작업 이력입니다. **최신 항목이 위에** 오도록 적습니다.
 
 ---
 
+## [2026-11-04 15:55] [fix] Deactivate reauthenticates before Auth delete
+
+- **생성/수정된 파일**
+  - `lib/features/auth/services/auth_service.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - Firebase는 최근 로그인 없이 `user.delete()`를 막음 → Deactivate 시 Google 재인증 후 삭제.
+  - 삭제 성공 후 불필요한 `signOut` 실패로 SnackBar 뜨던 경우도 정리.
+
+## [2026-11-04 10:30] [step] Deactivate delete, Sign-in→signup, unique usernames
+
+- **생성/수정된 파일**
+  - `lib/features/auth/services/auth_service.dart`
+  - `lib/features/auth/services/user_service.dart`
+  - `lib/features/auth/providers/user_provider.dart`
+  - `lib/features/auth/views/auth_gate.dart`
+  - `lib/features/auth/views/login_screen.dart`
+  - `lib/features/auth/views/onboarding_screen.dart`
+  - `lib/features/auth/models/user_model.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `firestore.rules`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - **Deactivate** → `users` + `usernames` 삭제 후 Auth `user.delete()` (실패 시에도 프로필 지우고 로그아웃).
+  - **Sign in**인데 Firestore 프로필/닉네임 없으면 → 온보딩(가입)으로 이동. 게스트도 닉네임 온보딩.
+  - 닉네임 고유: `usernames/{handle}` 트랜잭션 예약. 3–20자 영문·숫자·`_`.
+  - **Firestore Rules에 `usernames` 추가 — Console에 다시 Publish 필요.**
+
+## [2026-11-02 14:45] [step] Persist chat messages in Firestore
+
+- **생성/수정된 파일**
+  - `lib/features/messages/services/message_service.dart`
+  - `lib/features/messages/views/messages_screen.dart`
+  - `firestore.rules`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 메시지를 `chats/{id}/messages`에 저장. 앱 재실행·다른 기기(같은 계정)에서도 유지.
+  - Messages 탭은 Firestore inbox 스트림. 상대 프로필 Message로 대화 시작.
+  - Rules에 `chats` 참가자 읽기/쓰기 추가 — Console에 다시 Publish 필요.
+
+## [2026-11-02 14:30] [step] Cook profile, chat send, auth errors
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/views/cook_profile_screen.dart`
+  - `lib/features/recipe/views/recipe_detail_screen.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/messages/views/messages_screen.dart`
+  - `lib/features/auth/views/login_screen.dart`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - `@username` 탭 → Cook profile (글 그리드, Follow, Message).
+  - 채팅 화면에 입력창 + Send (기기 세션 로컬).
+  - Guest/Sign up 실패 시 Anonymous·Google 미활성 안내 문구.
+
+## [2026-10-30 12:45] [step] Servings, remix, messages shell
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/models/recipe_model.dart`
+  - `lib/features/recipe/services/recipe_service.dart`
+  - `lib/features/recipe/views/recipe_detail_screen.dart`
+  - `lib/features/recipe/views/create_recipe_screen.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/messages/views/messages_screen.dart`
+  - `firestore.rules`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 상세 Servings +/- 로 재료량 비율 조절. 작성 시 base servings 저장.
+  - Remix 버튼으로 내 글 복사 + 원글 remixCount 증가 (rules에 remixCount 허용 추가).
+  - Messages 탭 로컬 미리보기 스레드 UI.
+
+## [2026-10-20 10:20] [step] Storage, Friends, titles, awaiting, rules
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/services/storage_service.dart`
+  - `lib/features/recipe/services/recipe_service.dart`
+  - `lib/features/recipe/views/create_recipe_screen.dart`
+  - `lib/features/recipe/views/rate_recipe_screen.dart`
+  - `lib/features/recipe/views/pending_ratings_screen.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/recipe/views/recipe_detail_screen.dart`
+  - `lib/features/cooking_mode/views/cooking_mode_screen.dart`
+  - `lib/features/auth/models/user_model.dart`
+  - `lib/features/auth/services/user_service.dart`
+  - `lib/features/auth/providers/user_provider.dart`
+  - `lib/features/debug/views/debug_hub_screen.dart`
+  - `firestore.rules`
+  - `storage.rules`
+  - `firebase.json`
+  - `pubspec.yaml`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 레시피/프로필 사진을 Firebase Storage에 업로드 후 URL 저장.
+  - awaiting 별점을 `users.pendingRatingIds`에 계정 단위로 저장.
+  - Friends는 `followingUids` 필터. Detail에서 Follow/Following.
+  - 칭호는 가입 시 비어 있고, 첫 글·첫 별점·첫 팔로우·3회 요리로 해금.
+  - recipes/users/Storage 규칙 강화 (작성자 쓰기, 별점 필드만 타인 수정).
+
+## [2026-10-08 14:00] [step] Persist user profile in Firestore
+
+- **생성/수정된 파일**
+  - `lib/features/auth/models/user_model.dart`
+  - `lib/features/auth/services/user_service.dart`
+  - `lib/features/auth/providers/user_provider.dart`
+  - `lib/features/auth/views/auth_gate.dart`
+  - `lib/features/auth/views/onboarding_screen.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/debug/views/debug_hub_screen.dart`
+  - `firestore.rules`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 로그인 시 `users/{uid}`를 읽고, 없으면 기본 프로필을 만듦.
+  - 닉네임·단위·식단·칭호·프로필 사진 경로 변경은 그 문서에 저장. 실패 시 SnackBar 후 되돌림.
+  - `users` 규칙은 본인 uid만 read/write. Console에 다시 Publish해야 함.
+
+## [2026-10-08 11:30] [step] Firestore recipe CRUD
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/models/recipe_model.dart`
+  - `lib/features/recipe/services/recipe_service.dart`
+  - `lib/features/recipe/services/mock_recipe_service.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/recipe/views/create_recipe_screen.dart`
+  - `lib/features/recipe/views/rate_recipe_screen.dart`
+  - `lib/features/cooking_mode/views/cooking_mode_screen.dart`
+  - `firestore.rules`
+  - `firebase.json`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - `recipes` 컬렉션 스트림으로 Friends/Explore 피드. 문서 id는 Firestore auto-id.
+  - 작성 시 Firebase uid를 `authorId`로 저장. My Log는 그 uid만 조회. 시드 샘플은 남의 글.
+  - 별점은 `updateRecipeRating`. 실패 시 SnackBar, Mock에는 쓰지 않음. awaiting 큐는 로컬 유지.
+  - 스트림 실패 시 Mock 피드 폴백. 개발용 rules는 로그인 사용자 read/write.
+
 ## [2026-09-18 15:10] [feedback] Rate after Done cooking + 0-star skip
 
 - **생성/수정된 파일**
