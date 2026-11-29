@@ -63,7 +63,10 @@ class _RateRecipeScreenState extends State<RateRecipeScreen> {
         widget.recipe.id,
         recipe: widget.recipe,
       );
-      await users.addPendingRating(widget.recipe.id);
+      await users.addPendingRating(
+        widget.recipe.id,
+        recipeTitle: widget.recipe.title,
+      );
       if (!mounted) {
         return;
       }

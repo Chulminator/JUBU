@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../notifications/services/notification_service.dart';
+
 /// One chat message in a thread.
 class ChatMessage {
   const ChatMessage({
@@ -144,5 +146,14 @@ class MessageService {
       'text': clean,
       'createdAt': now,
     });
+
+    try {
+      await NotificationService.instance.createMessage(
+        recipientUid: peerId,
+        actorId: myUid,
+        actorUsername: myName,
+        preview: clean,
+      );
+    } catch (_) {}
   }
 }

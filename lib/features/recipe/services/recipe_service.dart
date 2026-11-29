@@ -15,6 +15,12 @@ class RecipeService {
   CollectionReference<Map<String, dynamic>> get _recipes =>
       _db.collection('recipes');
 
+  static const Set<String> _seedAuthorIds = <String>{
+    'seed_user_chulmin',
+    'user_emily',
+    'user_alex',
+  };
+
   /// Newest first. Explore uses the full list; Friends filters client-side.
   Stream<List<RecipeModel>> getRecipesStream() {
     return _recipes
@@ -47,42 +53,34 @@ class RecipeService {
     return result;
   }
 
-  /// Creates a remix under [uid] and bumps the parent's [remixCount].
-  Future<void> remixRecipe({
-    required RecipeModel source,
-    required String uid,
-    required String username,
-    String? authorTitle,
-  }) async {
-    final RecipeModel remix = RecipeModel(
-      id: 'local',
-      title: '${source.title} (remix)',
-      description: source.description,
-      authorId: uid,
-      username: username,
-      authorTitle: authorTitle,
-      imageUrl: source.imageUrl,
-      category: source.category,
-      cookingTimeMinutes: source.cookingTimeMinutes,
-      ingredients: source.ingredients,
-      steps: source.steps,
-      satisfactionScore: 5.0,
-      hashtags: source.hashtags,
-      cookNote: source.cookNote,
-      parentRecipeId: source.id,
-      remixCount: 0,
-      servings: source.servings,
-      createdAt: DateTime.now(),
-    );
-    await _recipes.add(remix.toFirestore());
-    await _recipes.doc(source.id).update(<String, dynamic>{
-      'remixCount': FieldValue.increment(1),
-    });
-  }
-
   /// Auto-id document. Local [RecipeModel.id] is ignored.
   Future<void> addRecipe(RecipeModel recipe) async {
     await _recipes.add(recipe.toFirestore());
+  }
+
+  /// Creates a new post; when [parentRecipeId] is set, bumps that parent's
+  /// [remixCount] (inspired-by / cook-your-version).
+  Future<void> addRecipeInspired(RecipeModel recipe) async {
+    await _recipes.add(recipe.toFirestore());
+    final String? parentId = recipe.parentRecipeId;
+    if (parentId == null || parentId.isEmpty) {
+      return;
+    }
+    try {
+      await _recipes.doc(parentId).update(<String, dynamic>{
+        'remixCount': FieldValue.increment(1),
+      });
+    } catch (_) {}
+  }
+
+  /// Full replace of recipe fields (author-only via rules).
+  Future<void> updateRecipe(RecipeModel recipe) async {
+    await _recipes.doc(recipe.id).set(recipe.toFirestore());
+  }
+
+  /// Author-only (enforced by Firestore rules).
+  Future<void> deleteRecipe(String recipeId) async {
+    await _recipes.doc(recipeId).delete();
   }
 
   Future<void> updateRecipeRating(
@@ -110,22 +108,22 @@ class RecipeService {
     return list;
   }
 
-  /// Uploads Mock samples once, with auto-ids, only when `recipes` is empty.
-  /// Sample authors stay as other people (`current_user_me` is remapped).
+  /// Uploads Mock samples once with **fixed** doc ids so re-runs never
+  /// duplicate. Sample authors stay as other people.
   Future<void> seedInitialDataIfEmpty() async {
-    final QuerySnapshot<Map<String, dynamic>> existing =
-        await _recipes.limit(1).get();
-    if (existing.docs.isNotEmpty) {
-      return;
-    }
-
     for (final RecipeModel recipe in MockRecipeService.getRecipes()) {
+      final String docId = 'seed_${recipe.id}';
+      final DocumentReference<Map<String, dynamic>> ref = _recipes.doc(docId);
+      final DocumentSnapshot<Map<String, dynamic>> snap = await ref.get();
+      if (snap.exists) {
+        continue;
+      }
       final String authorId =
           recipe.authorId == MockRecipeService.currentUserId
               ? 'seed_user_chulmin'
               : recipe.authorId;
       final RecipeModel seeded = RecipeModel(
-        id: recipe.id,
+        id: docId,
         title: recipe.title,
         description: recipe.description,
         authorId: authorId,
@@ -145,7 +143,64 @@ class RecipeService {
         servings: recipe.servings,
         createdAt: recipe.createdAt,
       );
-      await _recipes.add(seeded.toFirestore());
+      await ref.set(seeded.toFirestore());
     }
+  }
+
+  /// Removes extra copies of the three sample posts (same title + seed author).
+  /// Keeps a `seed_*` doc when present, otherwise the oldest.
+  Future<int> cleanupDuplicateSeedPosts() async {
+    final Set<String> seedTitles = MockRecipeService.getRecipes()
+        .map((RecipeModel r) => r.title)
+        .toSet();
+    final QuerySnapshot<Map<String, dynamic>> snap = await _recipes.get();
+    final Map<String, List<QueryDocumentSnapshot<Map<String, dynamic>>>>
+        groups =
+        <String, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
+
+    for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in snap.docs) {
+      final Map<String, dynamic> data = doc.data();
+      final String authorId = data['authorId'] as String? ?? '';
+      final String title = data['title'] as String? ?? '';
+      if (!_seedAuthorIds.contains(authorId) || !seedTitles.contains(title)) {
+        continue;
+      }
+      final String key = '$authorId|$title';
+      groups
+          .putIfAbsent(
+            key,
+            () => <QueryDocumentSnapshot<Map<String, dynamic>>>[],
+          )
+          .add(doc);
+    }
+
+    int deleted = 0;
+    for (final List<QueryDocumentSnapshot<Map<String, dynamic>>> docs
+        in groups.values) {
+      if (docs.length <= 1) {
+        continue;
+      }
+      docs.sort((
+        QueryDocumentSnapshot<Map<String, dynamic>> a,
+        QueryDocumentSnapshot<Map<String, dynamic>> b,
+      ) {
+        final int aSeed = a.id.startsWith('seed_') ? 0 : 1;
+        final int bSeed = b.id.startsWith('seed_') ? 0 : 1;
+        if (aSeed != bSeed) {
+          return aSeed.compareTo(bSeed);
+        }
+        final Timestamp? at = a.data()['createdAt'] as Timestamp?;
+        final Timestamp? bt = b.data()['createdAt'] as Timestamp?;
+        if (at == null || bt == null) {
+          return a.id.compareTo(b.id);
+        }
+        return at.compareTo(bt);
+      });
+      for (int i = 1; i < docs.length; i++) {
+        await docs[i].reference.delete();
+        deleted++;
+      }
+    }
+    return deleted;
   }
 }

@@ -10,6 +10,7 @@ import '../../auth/views/title_badge_unlock_screen.dart';
 import '../../messages/views/messages_screen.dart';
 import '../models/recipe_model.dart';
 import '../services/recipe_service.dart';
+import 'follow_list_screen.dart';
 import 'recipe_detail_screen.dart';
 
 /// Public cook page: profile summary + their recipes.
@@ -138,6 +139,12 @@ class _CookProfileScreenState extends State<CookProfileScreen> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 16),
+                  FollowCountsBar(
+                    profileUid: widget.authorId,
+                    followerUids: _profile?.followerUids ?? const <String>[],
+                    followingUids: _profile?.followingUids ?? const <String>[],
+                  ),
                   if (!isMe) ...<Widget>[
                     const SizedBox(height: 16),
                     Row(
@@ -158,6 +165,10 @@ class _CookProfileScreenState extends State<CookProfileScreen> {
                                     content: Text('Could not update follow.'),
                                   ),
                                 );
+                                return;
+                              }
+                              await _load();
+                              if (!context.mounted) {
                                 return;
                               }
                               if (!had &&

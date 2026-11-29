@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../notifications/services/notification_service.dart';
 import '../models/user_model.dart';
 import '../services/user_service.dart';
 
@@ -159,13 +160,26 @@ class UserProvider extends ChangeNotifier {
     return saved ? clean : null;
   }
 
-  Future<bool> addPendingRating(String recipeId) async {
+  Future<bool> addPendingRating(
+    String recipeId, {
+    String recipeTitle = '',
+  }) async {
     if (_currentUser.pendingRatingIds.contains(recipeId)) {
       return true;
     }
-    return updatePreferences(
+    final bool saved = await updatePreferences(
       pendingRatingIds: <String>[..._currentUser.pendingRatingIds, recipeId],
     );
+    if (saved) {
+      try {
+        await NotificationService.instance.createPendingRating(
+          uid: _currentUser.uid,
+          recipeId: recipeId,
+          recipeTitle: recipeTitle,
+        );
+      } catch (_) {}
+    }
+    return saved;
   }
 
   Future<bool> clearPendingRating(String recipeId) async {
@@ -180,20 +194,35 @@ class UserProvider extends ChangeNotifier {
   }
 
   Future<bool> toggleFollow(String authorId) async {
-    if (authorId.isEmpty || authorId == _currentUser.uid) {
+    if (authorId.isEmpty ||
+        authorId == _currentUser.uid ||
+        _currentUser.uid.isEmpty) {
       return false;
     }
-    final List<String> next = List<String>.from(_currentUser.followingUids);
-    if (next.contains(authorId)) {
-      next.remove(authorId);
-      return updatePreferences(followingUids: next);
+    final bool wasFollowing = _currentUser.followingUids.contains(authorId);
+    try {
+      final UserModel updated = await UserService.instance.toggleFollowSymmetric(
+        myUid: _currentUser.uid,
+        targetUid: authorId,
+      );
+      _currentUser = _currentUser.copyWith(
+        followingUids: updated.followingUids,
+      );
+      notifyListeners();
+      if (!wasFollowing) {
+        try {
+          await NotificationService.instance.createFollow(
+            recipientUid: authorId,
+            actorId: _currentUser.uid,
+            actorUsername: _currentUser.username,
+          );
+        } catch (_) {}
+        await unlockTitleBadge(UserService.badgeFirstFollow);
+      }
+      return true;
+    } catch (_) {
+      return false;
     }
-    next.add(authorId);
-    final bool saved = await updatePreferences(followingUids: next);
-    if (saved) {
-      await unlockTitleBadge(UserService.badgeFirstFollow);
-    }
-    return saved;
   }
 
   Future<String?> onRecipePublished() {

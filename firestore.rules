@@ -29,10 +29,64 @@ service cloud.firestore {
       allow delete: if isOwner(resource.data.authorId);
     }
 
-    // Profile is owner-writable. Other signed-in users can read (for future social).
+    // Profile: owner full write. Others may only add/remove themselves on followerUids.
     match /users/{userId} {
+      function followerUidsBefore() {
+        return resource.data.keys().hasAny(['followerUids'])
+          ? resource.data.followerUids
+          : [];
+      }
+
+      function onlySelfOnFollowerList() {
+        return signedIn()
+          && request.resource.data.diff(resource.data)
+              .affectedKeys()
+              .hasOnly(['followerUids'])
+          && (
+            (
+              !(request.auth.uid in followerUidsBefore())
+              && request.auth.uid in request.resource.data.followerUids
+              && request.resource.data.followerUids.size()
+                  == followerUidsBefore().size() + 1
+            )
+            || (
+              request.auth.uid in followerUidsBefore()
+              && !(request.auth.uid in request.resource.data.followerUids)
+              && request.resource.data.followerUids.size()
+                  == followerUidsBefore().size() - 1
+            )
+          );
+      }
+
       allow read: if signedIn();
-      allow write: if isOwner(userId);
+      allow create, delete: if isOwner(userId);
+      allow update: if isOwner(userId) || onlySelfOnFollowerList();
+
+      // In-app inbox. Owner reads/marks read; others may create follow/message
+      // rows for this user; owner may create pending_rating for self.
+      match /notifications/{notifId} {
+        allow read: if isOwner(userId);
+        allow update: if isOwner(userId)
+          && request.resource.data.diff(resource.data)
+              .affectedKeys()
+              .hasOnly(['read']);
+        allow delete: if isOwner(userId);
+        allow create: if signedIn()
+          && request.resource.data.actorId == request.auth.uid
+          && request.resource.data.keys().hasAll([
+            'type', 'actorId', 'actorUsername', 'title', 'body', 'read', 'createdAt'
+          ])
+          && (
+            (
+              userId != request.auth.uid
+              && request.resource.data.type in ['follow', 'message']
+            )
+            || (
+              isOwner(userId)
+              && request.resource.data.type == 'pending_rating'
+            )
+          );
+      }
     }
 
     // Unique @username claims. Doc id = lowercase handle, field uid = owner.

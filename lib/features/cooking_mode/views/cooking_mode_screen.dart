@@ -119,7 +119,10 @@ class _CookingModeScreenState extends State<CookingModeScreen> {
       widget.recipe.id,
       recipe: widget.recipe,
     );
-    await context.read<UserProvider>().addPendingRating(widget.recipe.id);
+    await context.read<UserProvider>().addPendingRating(
+          widget.recipe.id,
+          recipeTitle: widget.recipe.title,
+        );
     if (!mounted) {
       return;
     }

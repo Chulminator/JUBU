@@ -14,12 +14,15 @@ import '../../auth/services/auth_service.dart';
 import '../../auth/views/onboarding_screen.dart';
 import '../../debug/views/debug_hub_screen.dart';
 import '../../messages/views/messages_screen.dart';
+import '../../notifications/services/notification_service.dart';
+import '../../notifications/views/notifications_screen.dart';
 import '../models/recipe_model.dart';
 import '../services/mock_recipe_service.dart';
 import '../services/recipe_service.dart';
 import '../services/storage_service.dart';
 import 'create_recipe_screen.dart';
 import 'cook_profile_screen.dart';
+import 'follow_list_screen.dart';
 import 'pending_ratings_screen.dart';
 import 'recipe_detail_screen.dart';
 
@@ -38,24 +41,33 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
   List<RecipeModel> _myRecipes = const <RecipeModel>[];
   bool _useMock = false;
   bool _seedAttempted = false;
+  bool _seedCleanupAttempted = false;
 
   @override
   void initState() {
     super.initState();
     _recipesSub = RecipeService.instance.getRecipesStream().listen(
       (List<RecipeModel> list) async {
-        if (list.isEmpty && !_seedAttempted) {
+        if (!_seedAttempted) {
           _seedAttempted = true;
           try {
             await RecipeService.instance.seedInitialDataIfEmpty();
           } catch (_) {
-            if (mounted) {
+            if (list.isEmpty && mounted) {
               setState(() => _useMock = true);
             }
           }
-          return;
+        }
+        if (!_seedCleanupAttempted) {
+          _seedCleanupAttempted = true;
+          try {
+            await RecipeService.instance.cleanupDuplicateSeedPosts();
+          } catch (_) {}
         }
         if (!mounted) {
+          return;
+        }
+        if (list.isEmpty && _useMock) {
           return;
         }
         setState(() {
@@ -115,8 +127,14 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
   Widget build(BuildContext context) {
     final List<String> following =
         context.watch<UserProvider>().currentUser.followingUids;
+    final String myUid =
+        context.watch<UserProvider>().currentUser.uid;
     final List<RecipeModel> recipes =
         _useMock ? MockRecipeService.getRecipes() : _recipes;
+    // Explore = discovery of others (search included via same list).
+    final List<RecipeModel> exploreRecipes = recipes
+        .where((RecipeModel r) => myUid.isEmpty || r.authorId != myUid)
+        .toList(growable: false);
     final List<RecipeModel> friendsRecipes = recipes
         .where((RecipeModel r) => following.contains(r.authorId))
         .toList(growable: false);
@@ -143,10 +161,31 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
             style: AppTextStyles.title.copyWith(color: AppColors.onPrimary),
           ),
           actions: <Widget>[
-            IconButton(
-              icon: const Icon(Icons.notifications_outlined),
-              onPressed: () {},
-              tooltip: 'Notifications',
+            StreamBuilder<int>(
+              stream: myUid.isEmpty
+                  ? Stream<int>.value(0)
+                  : NotificationService.instance.watchUnreadCount(myUid),
+              builder: (BuildContext context, AsyncSnapshot<int> snap) {
+                final int unread = snap.data ?? 0;
+                return IconButton(
+                  tooltip: 'Notifications',
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const NotificationsScreen(),
+                      ),
+                    );
+                  },
+                  icon: Badge(
+                    isLabelVisible: unread > 0,
+                    label: Text(
+                      unread > 99 ? '99+' : '$unread',
+                      style: const TextStyle(fontSize: 10),
+                    ),
+                    child: const Icon(Icons.notifications_outlined),
+                  ),
+                );
+              },
             ),
             IconButton(
               icon: const Icon(Icons.settings_outlined),
@@ -160,7 +199,7 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
             TabBarView(
               children: <Widget>[
                 _FriendsFeedView(recipes: friendsRecipes),
-                _RecipeOnlyMetaGrid(recipes: recipes),
+                _RecipeOnlyMetaGrid(recipes: exploreRecipes),
                 const MessagesScreen(),
                 _MyLogView(recipes: myRecipes),
               ],
@@ -1095,31 +1134,46 @@ class _MyLogView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (recipes.isEmpty) {
-      return Center(
-        child: Text(
-          'No cook logs yet.\nTap + to add one.',
-          textAlign: TextAlign.center,
-          style: AppTextStyles.bodySmall,
-        ),
-      );
-    }
+    final user = context.watch<UserProvider>().currentUser;
 
-    return GridView.builder(
-      padding: const EdgeInsets.all(2),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        mainAxisSpacing: 2,
-        crossAxisSpacing: 2,
-        childAspectRatio: 1,
-      ),
-      itemCount: recipes.length,
-      itemBuilder: (BuildContext context, int index) {
-        return _RecipeMetaCard(
-          recipe: recipes[index],
-          photoOnly: true,
-        );
-      },
+    return Column(
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+          child: FollowCountsBar(
+            profileUid: user.uid,
+            followerUids: user.followerUids,
+            followingUids: user.followingUids,
+          ),
+        ),
+        Expanded(
+          child: recipes.isEmpty
+              ? Center(
+                  child: Text(
+                    'No cook logs yet.\nTap + to add one.',
+                    textAlign: TextAlign.center,
+                    style: AppTextStyles.bodySmall,
+                  ),
+                )
+              : GridView.builder(
+                  padding: const EdgeInsets.all(2),
+                  gridDelegate:
+                      const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    mainAxisSpacing: 2,
+                    crossAxisSpacing: 2,
+                    childAspectRatio: 1,
+                  ),
+                  itemCount: recipes.length,
+                  itemBuilder: (BuildContext context, int index) {
+                    return _RecipeMetaCard(
+                      recipe: recipes[index],
+                      photoOnly: true,
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 }

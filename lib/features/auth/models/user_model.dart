@@ -10,6 +10,7 @@ class UserModel {
     this.equippedTitle,
     this.titleBadges = const <String>[],
     this.followingUids = const <String>[],
+    this.followerUids = const <String>[],
     this.pendingRatingIds = const <String>[],
     this.cookCount = 0,
   });
@@ -32,7 +33,11 @@ class UserModel {
   /// Unlocked title badges the user can equip.
   final List<String> titleBadges;
 
+  /// People this user follows.
   final List<String> followingUids;
+
+  /// People who follow this user.
+  final List<String> followerUids;
 
   /// Recipe ids waiting for a post-cook rating (persisted on the account).
   final List<String> pendingRatingIds;
@@ -50,6 +55,7 @@ class UserModel {
       'equippedTitle': equippedTitle,
       'titleBadges': titleBadges,
       'followingUids': followingUids,
+      'followerUids': followerUids,
       'pendingRatingIds': pendingRatingIds,
       'cookCount': cookCount,
     };
@@ -75,6 +81,10 @@ class UserModel {
               ?.map((dynamic e) => e.toString())
               .toList() ??
           const <String>[],
+      followerUids: (data['followerUids'] as List<dynamic>?)
+              ?.map((dynamic e) => e.toString())
+              .toList() ??
+          const <String>[],
       pendingRatingIds: (data['pendingRatingIds'] as List<dynamic>?)
               ?.map((dynamic e) => e.toString())
               .toList() ??
@@ -94,6 +104,7 @@ class UserModel {
     bool clearEquippedTitle = false,
     List<String>? titleBadges,
     List<String>? followingUids,
+    List<String>? followerUids,
     List<String>? pendingRatingIds,
     int? cookCount,
   }) {
@@ -109,6 +120,7 @@ class UserModel {
           : (equippedTitle ?? this.equippedTitle),
       titleBadges: titleBadges ?? this.titleBadges,
       followingUids: followingUids ?? this.followingUids,
+      followerUids: followerUids ?? this.followerUids,
       pendingRatingIds: pendingRatingIds ?? this.pendingRatingIds,
       cookCount: cookCount ?? this.cookCount,
     );

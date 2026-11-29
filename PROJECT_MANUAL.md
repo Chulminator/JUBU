@@ -17,7 +17,7 @@
 - **Firebase Auth** 로그인 화면: **Sign in** / **Sign up** / **Continue as guest**
 - **Sign up** / **가입 안 된 Sign in** / 게스트 → 온보딩(고유 닉네임·단위·식단) → 피드
 - **이미 가입된 Sign in** → 바로 피드
-- AppBar **설정(톱니바퀴)** → Profile & units / Deactivate (계정 삭제) / Sign out
+- AppBar **벨** → 인앱 알림 (팔로우·메시지·별점 대기) / **설정** → Profile & units / Deactivate / Sign out
 - Explore / Friends / Messages / My Log 하단 아이콘 탭에서 레시피·메시지 보기
 - 카드 눌러 상세 보기 (세로 스크롤)
 - **전역 단위 설정**(Metric ↔ Imperial)에 따라 상세 재료 단위 자동 변환
@@ -26,7 +26,7 @@
 - 오른쪽 아래 **+** 로 새 레시피 / 요리 일지 작성 (갤러리 사진 포함)
 - 왼쪽 아래 **버그 아이콘** → Debug hub (화면 이동·칭호 해금 데모)
 
-아직 없는 것: 푸시 알림, 인분 저장 UI 고도화 외 소소한 다듬기
+아직 없는 것: 푸시(FCM) 알림 등. (앱 안 알림 인박스는 있음)
 
 ---
 
@@ -170,7 +170,7 @@ AppBar의 시험관/자 **임시 토글은 제거**되었습니다. 단위는 �
 | 집 | Friends (홈) | 세로로 긴 사진(280) + 제목 + **별점 \| @username** + 설명(2줄+More) + `#hashtags` |
 | 돋보기 | Explore | 상단 검색창 + **사진만** 3열 그리드 |
 | 말풍선 | Messages | Firestore 대화 목록 (없으면 안내 문구) |
-| 원형 프로필 | My Log | **사진만** 3열 그리드 (Explore와 동일) |
+| 원형 프로필 | My Log | 상단 **Followers \| Following** 바 + **사진만** 3열 그리드 |
 
 **설정 (톱니바퀴)**  
 - 오른쪽 `endDrawer`  
@@ -200,6 +200,14 @@ Username·칭호·별점은 저장 시 UserProvider에서 자동 적용 (폼에 
 ### 3.2 상세 (`RecipeDetailScreen`)
 
 피드 카드 → 상세.
+
+**내 글 수정 / 삭제**
+1. My Log에서 **내 글** 열기 (Explore에는 내 글이 안 나옴)
+2. AppBar **연필** → 수정 후 Save changes / **휴지통** → Delete
+3. 남의 글 하단 **Cook your version** → 내용 미리채움, 사진·스텝 수정 후 내 글로 저장 (`parentRecipeId` = 원글)
+
+**Explore**
+- 검색·그리드 모두 **내 게시물 제외** (발견용). 내 글은 My Log.
 
 **레이아웃:** 탭 없음. **한 화면 세로 스크롤**  
 순서: 커버 사진 → 제목/시간/카테고리 → `@username` | 칭호 → 별점(+선택 코멘트) → 설명 → 해시태그 → **Ingredients** → **Steps**
@@ -277,8 +285,8 @@ Cooking Mode를 **Done cooking**하면 바로 `RateRecipeScreen`이 열립니다
 1. Firebase Console → Firestore → Rules 에 `firestore.rules`가 배포돼 있는지 확인  
    (개발용: 로그인한 사용자만 `recipes` read/write. **출시 전에 본인 글만 수정**하도록 조여야 함)
 2. 앱 로그인(Google 또는 게스트) 후 피드 진입
-3. `recipes`가 비어 있으면 샘플 3개가 **auto-id**로 1회 시드됨. 샘플 `authorId`는 내 uid가 아니라서 **My Log에는 안 나옴**
-4. `+`로 레시피 저장 → Console `recipes`에 문서 추가, Friends/Explore에 바로 표시, My Log에 내 글만 표시
+3. 샘플 3개는 고정 id `seed_mock-…` 로 시드(재실행해도 복제 안 됨). 예전 auto-id 중복은 앱 시작 시 정리
+4. `+`로 레시피 저장 → Console `recipes`에 문서 추가, Explore에는 **타인 글만**, My Log에 내 글
 5. Cooking Mode → Done cooking → 별점 제출 → 해당 문서 `satisfactionScore` / `ratingComment` 갱신
 6. 0점 + 빈 코멘트 Submit → Firestore 레시피는 안 바꾸고, `users.pendingRatingIds`에 남음
 7. 비행기 모드 등 스트림 실패 → 에러 화면 대신 기존 Mock 피드
@@ -304,10 +312,11 @@ Cooking Mode를 **Done cooking**하면 바로 `RateRecipeScreen`이 열립니다
 3. 설정 → Profile photo도 Storage URL로 저장
 4. 업로드 실패 시 `Could not upload photos…` SnackBar
 
-**Friends**
-1. Explore/시드 글 상세에서 **Follow** (내 글에는 버튼 없음)
+**Friends / Followers / Following**
+1. Explore/시드 글 상세 또는 Cook profile에서 **Follow**
 2. Friends 탭에 팔로우한 `authorId`의 글만 표시
-3. 팔로우 없으면 안내 문구
+3. My Log / Cook profile 상단 **Followers | Following** → 목록 (탭·언팔로우 가능)
+4. Follow 시 내 `followingUids` + 상대 `followerUids` 동시 갱신 (`firestore.rules` Publish 필요)
 
 **칭호 해금**
 | 조건 | 칭호 |
@@ -321,7 +330,8 @@ Cooking Mode를 **Done cooking**하면 바로 `RateRecipeScreen`이 열립니다
 
 **보안 규칙 (다시 Publish)**
 - `recipes`: 로그인한 사람 읽기 / 작성은 본인 authorId / 수정은 작성자 전체 또는 **별점 필드만** 또는 **remixCount만** 타인 가능 / 삭제는 작성자
-- `users`: 모두 읽기(로그인), 쓰기는 본인만
+- `users`: 읽기(로그인) / 생성·삭제는 본인 / 수정은 본인 또는 **남의 `followerUids`에 자기 uid만** add/remove
+- `users/.../notifications`: 본인 읽기·read 갱신 / follow·message는 타인이 생성 / pending_rating은 본인 생성
 - `usernames`: 읽기(로그인) / 생성은 본인 uid / 삭제는 본인 / 수정 불가
 - Storage: `users/{uid}/**`, `recipes/{uid}/**` 본인만 쓰기
 
@@ -333,15 +343,22 @@ Cooking Mode를 **Done cooking**하면 바로 `RateRecipeScreen`이 열립니다
 1. 상세에서 **Servings** +/- → 재료량이 비율로 바뀜 (단위 변환도 유지)
 2. 작성 시 **Servings (base)** 입력 (기본 2). 옛 글은 기본 2인분으로 취급
 
-**Remix**
-1. 상세 AppBar **Remix** → 내 계정으로 복사본 저장 (`title (remix)`, `parentRecipeId` 설정)
-2. Explore/My Log에 새 글 표시, 원글 `remixCount` +1
-3. Firestore Rules에 `remixCount` 단독 업데이트가 허용돼 있어야 함 (최종 rules Publish)
+**Cook your version (참고 레시피)**
+1. 남의 글 상세 → **Cook your version**
+2. 폼이 원글 내용으로 채워짐 → 사진·재료·스텝 수정 → Save
+3. 내 글로 저장되고 원글에 `parentRecipeId`로 연결, 원글 `remixCount` +1
 
 **Messages**
 1. 프로필/상세 **Message**로 대화 시작 → Firestore `chats`에 저장
 2. 하단 Messages 탭에서 내 대화 목록 확인 (앱 껐다 켜도 유지)
 3. `firestore.rules`의 `chats` 규칙을 Publish해야 전송·목록이 동작
+
+### 3.10 인앱 알림 (`NotificationsScreen`)
+
+1. 피드 AppBar **벨** → 알림 목록 (미읽음이면 숫자 뱃지)
+2. 생기는 경우: 누군가 **Follow** / **메시지** / 요리 후 **별점 대기**
+3. 항목 탭 → 프로필 / 채팅 / 별점 화면. **Mark all read** 가능
+4. `firestore.rules`에 `users/{uid}/notifications` Publish 필요
 
 ---
 
@@ -361,11 +378,16 @@ Cooking Mode를 **Done cooking**하면 바로 `RateRecipeScreen`이 열립니다
 - [x] 유저 프로필 Firestore + awaiting `pendingRatingIds`
 - [x] Firebase Storage 사진 업로드
 - [x] Friends = followingUids + Detail Follow
+- [x] My Log / 프로필 Followers·Following 바 + 목록
 - [x] Firestore/Storage 보안 규칙 강화
 - [x] 인분(Servings) 조절 (상세 스케일)
-- [x] 리믹스 (Fork + remixCount)
+- [x] Explore에서 내 글 제외 (+ 검색)
+- [x] 시드 고정 id + 중복 샘플 정리
+- [x] Cook your version (참고 원글 + 작성 화면에서 수정)
+- [x] 내 글 수정 (상세 Edit)
 - [x] Messages Firestore 저장 (chats + messages)
-- [ ] 푸시 알림
+- [x] 인앱 알림 (벨 + `users/{uid}/notifications`)
+- [ ] 푸시 알림 (FCM)
 
 ---
 

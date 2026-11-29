@@ -14,9 +14,22 @@ import '../models/recipe_model.dart';
 import '../services/recipe_service.dart';
 import '../services/storage_service.dart';
 
-/// Create form ordered to match [RecipeDetailScreen] fields.
+/// Create / edit form. Prefill via [existing] (edit) or [inspiredBy] (reference).
 class CreateRecipeScreen extends StatefulWidget {
-  const CreateRecipeScreen({super.key});
+  const CreateRecipeScreen({
+    super.key,
+    this.existing,
+    this.inspiredBy,
+  }) : assert(
+          existing == null || inspiredBy == null,
+          'Use either existing or inspiredBy, not both',
+        );
+
+  /// Edit an owned recipe (same Firestore id).
+  final RecipeModel? existing;
+
+  /// Prefill from another cook's recipe; saves with [RecipeModel.parentRecipeId].
+  final RecipeModel? inspiredBy;
 
   @override
   State<CreateRecipeScreen> createState() => _CreateRecipeScreenState();
@@ -33,15 +46,88 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
   final TextEditingController _servings = TextEditingController(text: '2');
   final TextEditingController _hashtags = TextEditingController(text: '#');
 
-  String? _coverImagePath;
+  /// Local gallery pick. When null, [_coverRemoteUrl] may still show a URL.
+  String? _coverLocalPath;
+  String? _coverRemoteUrl;
 
-  final List<_IngredientDraft> _ingredients = <_IngredientDraft>[
-    _IngredientDraft(),
-  ];
-  final List<_StepDraft> _steps = <_StepDraft>[_StepDraft()];
+  final List<_IngredientDraft> _ingredients = <_IngredientDraft>[];
+  final List<_StepDraft> _steps = <_StepDraft>[];
+
+  bool _saving = false;
 
   static const String _fallbackImage =
       'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80';
+
+  bool get _isEditing => widget.existing != null;
+  bool get _isInspired => widget.inspiredBy != null;
+
+  static bool _isRemoteUrl(String path) =>
+      path.startsWith('http://') || path.startsWith('https://');
+
+  static bool _isLocalFilePath(String path) {
+    if (_isRemoteUrl(path)) {
+      return false;
+    }
+    return path.startsWith('/') || path.contains(':\\') || path.contains(':/');
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final RecipeModel? source = widget.existing ?? widget.inspiredBy;
+    if (source != null) {
+      _prefill(source, inspired: widget.inspiredBy != null);
+    } else {
+      _ingredients.add(_IngredientDraft());
+      _steps.add(_StepDraft());
+    }
+  }
+
+  void _prefill(RecipeModel source, {required bool inspired}) {
+    _title.text = inspired ? source.title : source.title;
+    _description.text = source.description;
+    _category.text = source.category;
+    _cookTime.text = '${source.cookingTimeMinutes}';
+    _servings.text = '${source.servings < 1 ? 2 : source.servings}';
+    _hashtags.text = source.hashtagsLine.isEmpty ? '#' : source.hashtagsLine;
+    if (source.imageUrl.trim().isNotEmpty) {
+      if (_isRemoteUrl(source.imageUrl) || !_isLocalFilePath(source.imageUrl)) {
+        _coverRemoteUrl = source.imageUrl;
+      } else {
+        _coverLocalPath = source.imageUrl;
+      }
+    }
+    for (final Ingredient ing in source.ingredients) {
+      final _IngredientDraft row = _IngredientDraft();
+      row.name.text = ing.name;
+      row.amount.text = ing.amount.toString();
+      row.unit.text = ing.unit;
+      if (ing.storeTip != null && ing.storeTip!.trim().isNotEmpty) {
+        row.storeTipExpanded = true;
+        row.storeTip.text = ing.storeTip!;
+      }
+      _ingredients.add(row);
+    }
+    if (_ingredients.isEmpty) {
+      _ingredients.add(_IngredientDraft());
+    }
+    for (final RecipeStep step in source.steps) {
+      final _StepDraft row = _StepDraft();
+      row.instruction.text = step.instruction;
+      if (step.timerMinutes != null) {
+        row.timerMinutes.text = '${step.timerMinutes}';
+        row.extrasExpanded = true;
+      }
+      if (step.imagePath != null && step.imagePath!.trim().isNotEmpty) {
+        row.imagePath = step.imagePath;
+        row.extrasExpanded = true;
+      }
+      _steps.add(row);
+    }
+    if (_steps.isEmpty) {
+      _steps.add(_StepDraft());
+    }
+  }
 
   @override
   void dispose() {
@@ -60,7 +146,6 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
     super.dispose();
   }
 
-  /// Ensures each spaced token starts with `#` (space starts the next tag).
   String _formatHashtagInput(String raw) {
     if (raw.isEmpty) {
       return '#';
@@ -108,12 +193,50 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
   Future<void> _pickCoverImage() async {
     final file = await _picker.pickImage(source: ImageSource.gallery);
     if (file != null) {
-      setState(() => _coverImagePath = file.path);
+      setState(() {
+        _coverLocalPath = file.path;
+        _coverRemoteUrl = null;
+      });
     }
   }
 
+  Widget _coverPreview() {
+    if (_coverLocalPath != null) {
+      return Image.file(
+        File(_coverLocalPath!),
+        fit: BoxFit.cover,
+        width: double.infinity,
+      );
+    }
+    if (_coverRemoteUrl != null && _coverRemoteUrl!.trim().isNotEmpty) {
+      return Image.network(
+        _coverRemoteUrl!,
+        fit: BoxFit.cover,
+        width: double.infinity,
+        errorBuilder: (BuildContext context, Object error, StackTrace? st) =>
+            const Center(
+          child: Icon(Icons.broken_image_outlined, size: 36),
+        ),
+      );
+    }
+    return const Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(
+            Icons.photo_library_outlined,
+            color: AppColors.textSecondary,
+            size: 36,
+          ),
+          SizedBox(height: 8),
+          Text('Pick from gallery', style: AppTextStyles.bodySmall),
+        ],
+      ),
+    );
+  }
+
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) {
+    if (_saving || !_formKey.currentState!.validate()) {
       return;
     }
 
@@ -179,22 +302,24 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
       return;
     }
 
-    setState(() {});
+    setState(() => _saving = true);
 
-    String coverUrl = _coverImagePath ?? _fallbackImage;
+    String coverUrl = _coverRemoteUrl ?? _fallbackImage;
     final List<RecipeStep> uploadedSteps = <RecipeStep>[];
 
     try {
-      if (_coverImagePath != null) {
+      if (_coverLocalPath != null && _isLocalFilePath(_coverLocalPath!)) {
         coverUrl = await StorageService.instance.uploadRecipeFile(
           uid: uid,
-          localPath: _coverImagePath!,
+          localPath: _coverLocalPath!,
           folder: 'covers',
         );
       }
       for (final RecipeStep step in steps) {
         String? stepImage = step.imagePath;
-        if (stepImage != null && stepImage.trim().isNotEmpty) {
+        if (stepImage != null &&
+            stepImage.trim().isNotEmpty &&
+            _isLocalFilePath(stepImage)) {
           stepImage = await StorageService.instance.uploadRecipeFile(
             uid: uid,
             localPath: stepImage,
@@ -214,20 +339,19 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
       if (!mounted) {
         return;
       }
+      setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            'Photo upload failed: $e',
-            maxLines: 6,
-          ),
+          content: Text('Photo upload failed: $e', maxLines: 6),
           duration: const Duration(seconds: 8),
         ),
       );
       return;
     }
 
-    final recipe = RecipeModel(
-      id: 'local',
+    final RecipeModel? existing = widget.existing;
+    final RecipeModel recipe = RecipeModel(
+      id: existing?.id ?? 'local',
       title: _title.text.trim(),
       description: _description.text.trim(),
       authorId: uid,
@@ -239,18 +363,29 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
       cookingTimeMinutes: int.tryParse(_cookTime.text.trim()) ?? 0,
       ingredients: ingredients,
       steps: uploadedSteps,
-      satisfactionScore: 5.0,
+      satisfactionScore: existing?.satisfactionScore ?? 5.0,
       hashtags: tags,
+      cookNote: existing?.cookNote,
+      ratingComment: existing?.ratingComment,
+      parentRecipeId: existing?.parentRecipeId ?? widget.inspiredBy?.id,
+      remixCount: existing?.remixCount ?? 0,
       servings: int.tryParse(_servings.text.trim()) ?? 2,
-      createdAt: DateTime.now(),
+      createdAt: existing?.createdAt ?? DateTime.now(),
     );
 
     try {
-      await RecipeService.instance.addRecipe(recipe);
+      if (_isEditing) {
+        await RecipeService.instance.updateRecipe(recipe);
+      } else if (_isInspired) {
+        await RecipeService.instance.addRecipeInspired(recipe);
+      } else {
+        await RecipeService.instance.addRecipe(recipe);
+      }
     } catch (_) {
       if (!mounted) {
         return;
       }
+      setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Could not save. Check your connection and try again.'),
@@ -262,22 +397,36 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
     if (!mounted) {
       return;
     }
-    final String? unlocked =
-        await context.read<UserProvider>().onRecipePublished();
+
+    if (!_isEditing) {
+      final String? unlocked =
+          await context.read<UserProvider>().onRecipePublished();
+      if (!mounted) {
+        return;
+      }
+      if (unlocked != null) {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => TitleBadgeUnlockScreen(badgeName: unlocked),
+          ),
+        );
+      }
+    }
+
     if (!mounted) {
       return;
     }
-    if (unlocked != null) {
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => TitleBadgeUnlockScreen(badgeName: unlocked),
-        ),
-      );
+    Navigator.of(context).pop(recipe);
+  }
+
+  String get _appBarTitle {
+    if (_isEditing) {
+      return 'Edit recipe';
     }
-    if (!mounted) {
-      return;
+    if (_isInspired) {
+      return 'Your version';
     }
-    Navigator.of(context).pop();
+    return 'New recipe';
   }
 
   @override
@@ -287,13 +436,29 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
       appBar: AppBar(
         backgroundColor: AppColors.primary,
         foregroundColor: AppColors.onPrimary,
-        title: const Text('New recipe'),
+        title: Text(_appBarTitle),
       ),
       body: Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
           children: <Widget>[
+            if (_isInspired) ...<Widget>[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.secondaryLight,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  'Inspired by @${widget.inspiredBy!.username}. '
+                  'Change photos, steps, and amounts — then save as yours.',
+                  style: AppTextStyles.bodySmall,
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
             Text('Cover photo', style: AppTextStyles.subtitle),
             const SizedBox(height: 8),
             InkWell(
@@ -307,29 +472,7 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: _coverImagePath == null
-                    ? const Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Icon(
-                              Icons.photo_library_outlined,
-                              color: AppColors.textSecondary,
-                              size: 36,
-                            ),
-                            SizedBox(height: 8),
-                            Text(
-                              'Pick from gallery',
-                              style: AppTextStyles.bodySmall,
-                            ),
-                          ],
-                        ),
-                      )
-                    : Image.file(
-                        File(_coverImagePath!),
-                        fit: BoxFit.cover,
-                        width: double.infinity,
-                      ),
+                child: _coverPreview(),
               ),
             ),
             const SizedBox(height: 16),
@@ -378,24 +521,14 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
               inputFormatters: <TextInputFormatter>[
                 FilteringTextInputFormatter.digitsOnly,
               ],
-              decoration: _field('Servings (base)'),
-              validator: (String? v) {
-                final int? n = int.tryParse(v?.trim() ?? '');
-                if (n == null || n < 1) {
-                  return 'Enter servings (1+)';
-                }
-                return null;
-              },
+              decoration: _field('Servings'),
             ),
             const SizedBox(height: 10),
             TextFormField(
               controller: _description,
               style: AppTextStyles.body,
               maxLines: 4,
-              decoration: _field(
-                'Description',
-                hint: 'What is this cook about?',
-              ),
+              decoration: _field('Description'),
               validator: (String? v) =>
                   (v == null || v.trim().isEmpty) ? 'Enter a description' : null,
             ),
@@ -403,100 +536,87 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
             TextFormField(
               controller: _hashtags,
               style: AppTextStyles.body,
+              decoration: _field('Hashtags', hint: '#tag #another'),
               onChanged: _onHashtagsChanged,
-              decoration: _field(
-                'Hashtags',
-                hint: 'Type and space — # starts each tag',
-              ),
             ),
             const SizedBox(height: 20),
-            Row(
-              children: <Widget>[
-                Text('Ingredients', style: AppTextStyles.subtitle),
-                const Spacer(),
-                TextButton.icon(
-                  onPressed: () {
-                    setState(() => _ingredients.add(_IngredientDraft()));
-                  },
-                  icon: const Icon(Icons.add, color: AppColors.primary),
-                  label: Text(
-                    'Add',
-                    style: AppTextStyles.bodySmall.copyWith(
-                      color: AppColors.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            Text('Ingredients', style: AppTextStyles.subtitle),
+            const SizedBox(height: 8),
             ...List<Widget>.generate(_ingredients.length, (int i) {
               return _IngredientCard(
                 index: i,
                 draft: _ingredients[i],
                 decoration: _field,
                 canRemove: _ingredients.length > 1,
-                onChanged: () => setState(() {}),
                 onRemove: () {
                   setState(() {
                     _ingredients[i].dispose();
                     _ingredients.removeAt(i);
                   });
                 },
+                onChanged: () => setState(() {}),
               );
             }),
-            const SizedBox(height: 8),
-            Row(
-              children: <Widget>[
-                Text('Steps', style: AppTextStyles.subtitle),
-                const Spacer(),
-                TextButton.icon(
-                  onPressed: () {
-                    setState(() => _steps.add(_StepDraft()));
-                  },
-                  icon: const Icon(Icons.add, color: AppColors.primary),
-                  label: Text(
-                    'Add',
-                    style: AppTextStyles.bodySmall.copyWith(
-                      color: AppColors.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
+            TextButton.icon(
+              onPressed: () =>
+                  setState(() => _ingredients.add(_IngredientDraft())),
+              icon: const Icon(Icons.add),
+              label: const Text('Add ingredient'),
             ),
+            const SizedBox(height: 12),
+            Text('Steps', style: AppTextStyles.subtitle),
+            const SizedBox(height: 8),
             ...List<Widget>.generate(_steps.length, (int i) {
               return _StepCard(
                 stepNumber: i + 1,
                 draft: _steps[i],
                 decoration: _field,
                 canRemove: _steps.length > 1,
-                picker: _picker,
-                onChanged: () => setState(() {}),
                 onRemove: () {
                   setState(() {
                     _steps[i].dispose();
                     _steps.removeAt(i);
                   });
                 },
+                onChanged: () => setState(() {}),
+                picker: _picker,
               );
             }),
+            TextButton.icon(
+              onPressed: () => setState(() => _steps.add(_StepDraft())),
+              icon: const Icon(Icons.add),
+              label: const Text('Add step'),
+            ),
             const SizedBox(height: 24),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                onPressed: _save,
+                onPressed: _saving ? null : _save,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   foregroundColor: AppColors.onPrimary,
+                  disabledBackgroundColor: AppColors.primaryLight,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                child: const Text(
-                  'Save',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                ),
+                child: _saving
+                    ? const SizedBox(
+                        height: 22,
+                        width: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.onPrimary,
+                        ),
+                      )
+                    : Text(
+                        _isEditing ? 'Save changes' : 'Save recipe',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
               ),
             ),
           ],
@@ -654,6 +774,29 @@ class _StepCard extends StatelessWidget {
     }
   }
 
+  Widget _stepImage() {
+    final String path = draft.imagePath!;
+    if (path.startsWith('http://') || path.startsWith('https://')) {
+      return Image.network(
+        path,
+        height: 120,
+        width: double.infinity,
+        fit: BoxFit.cover,
+        errorBuilder: (BuildContext context, Object error, StackTrace? st) =>
+            const SizedBox(
+          height: 120,
+          child: Center(child: Icon(Icons.broken_image_outlined)),
+        ),
+      );
+    }
+    return Image.file(
+      File(path),
+      height: 120,
+      width: double.infinity,
+      fit: BoxFit.cover,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -721,12 +864,7 @@ class _StepCard extends StatelessWidget {
               if (draft.imagePath != null)
                 ClipRRect(
                   borderRadius: BorderRadius.circular(8),
-                  child: Image.file(
-                    File(draft.imagePath!),
-                    height: 120,
-                    width: double.infinity,
-                    fit: BoxFit.cover,
-                  ),
+                  child: _stepImage(),
                 ),
             ],
           ),

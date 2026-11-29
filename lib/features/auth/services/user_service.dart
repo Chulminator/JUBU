@@ -121,6 +121,75 @@ class UserService {
     } catch (_) {}
   }
 
+  /// Follow / unfollow both sides: my `followingUids` + their `followerUids`.
+  /// Returns the updated local [UserModel] for [myUid] (following list only).
+  Future<UserModel> toggleFollowSymmetric({
+    required String myUid,
+    required String targetUid,
+  }) async {
+    if (myUid.isEmpty || targetUid.isEmpty || myUid == targetUid) {
+      throw StateError('Invalid follow');
+    }
+
+    return _db.runTransaction((Transaction tx) async {
+      final DocumentReference<Map<String, dynamic>> meRef = _userDoc(myUid);
+      final DocumentReference<Map<String, dynamic>> targetRef =
+          _userDoc(targetUid);
+
+      final DocumentSnapshot<Map<String, dynamic>> meSnap = await tx.get(meRef);
+      final DocumentSnapshot<Map<String, dynamic>> targetSnap =
+          await tx.get(targetRef);
+
+      if (!meSnap.exists || meSnap.data() == null) {
+        throw StateError('Your profile is missing');
+      }
+      if (!targetSnap.exists || targetSnap.data() == null) {
+        throw StateError('User not found');
+      }
+
+      final UserModel me = UserModel.fromFirestore(myUid, meSnap.data()!);
+      final UserModel target =
+          UserModel.fromFirestore(targetUid, targetSnap.data()!);
+
+      final List<String> myFollowing = List<String>.from(me.followingUids);
+      final List<String> theirFollowers =
+          List<String>.from(target.followerUids);
+
+      final bool currentlyFollowing = myFollowing.contains(targetUid);
+      if (currentlyFollowing) {
+        myFollowing.remove(targetUid);
+        theirFollowers.remove(myUid);
+      } else {
+        if (!myFollowing.contains(targetUid)) {
+          myFollowing.add(targetUid);
+        }
+        if (!theirFollowers.contains(myUid)) {
+          theirFollowers.add(myUid);
+        }
+      }
+
+      tx.update(meRef, <String, dynamic>{'followingUids': myFollowing});
+      tx.update(targetRef, <String, dynamic>{'followerUids': theirFollowers});
+
+      return me.copyWith(followingUids: myFollowing);
+    });
+  }
+
+  /// Loads profiles for [uids] (skips missing). Order matches [uids].
+  Future<List<UserModel>> fetchUsersByIds(List<String> uids) async {
+    final List<UserModel> result = <UserModel>[];
+    for (final String uid in uids) {
+      if (uid.isEmpty) {
+        continue;
+      }
+      final UserModel? user = await fetch(uid);
+      if (user != null) {
+        result.add(user);
+      }
+    }
+    return result;
+  }
+
   /// Local-only starter. Not written until onboarding saves a unique username.
   UserModel defaultFor(User firebaseUser) {
     return UserModel(

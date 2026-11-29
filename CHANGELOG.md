@@ -11,6 +11,79 @@ JUBU 작업 이력입니다. **최신 항목이 위에** 오도록 적습니다.
 
 ---
 
+## [2026-11-25 16:00] [step] In-app notifications inbox
+
+- **생성/수정된 파일**
+  - `lib/features/notifications/models/app_notification.dart`
+  - `lib/features/notifications/services/notification_service.dart`
+  - `lib/features/notifications/views/notifications_screen.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/auth/providers/user_provider.dart`
+  - `lib/features/messages/services/message_service.dart`
+  - `lib/features/cooking_mode/views/cooking_mode_screen.dart`
+  - `lib/features/recipe/views/rate_recipe_screen.dart`
+  - `firestore.rules`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - AppBar 벨 → 알림 목록 + 미읽음 뱃지.
+  - 종류: 팔로우 / 메시지 / 별점 대기. 탭하면 프로필·채팅·별점 화면.
+  - `users/{uid}/notifications` — rules Publish 필요.
+
+## [2026-11-25 15:00] [step] Followers / Following bars on My Log
+
+- **생성/수정된 파일**
+  - `lib/features/auth/models/user_model.dart`
+  - `lib/features/auth/services/user_service.dart`
+  - `lib/features/auth/providers/user_provider.dart`
+  - `lib/features/recipe/views/follow_list_screen.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/recipe/views/cook_profile_screen.dart`
+  - `firestore.rules`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - `followerUids` + Follow 시 양쪽 문서 트랜잭션 갱신.
+  - My Log / Cook profile 상단 **Followers | Following** 바 → 목록 화면.
+  - Rules: 타인 문서의 `followerUids`에 자기 uid만 add/remove 허용 — **Publish 필요**.
+
+## [2026-11-25 14:00] [step] Explore exclude self, seed fix, inspire, edit
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/services/recipe_service.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/recipe/views/create_recipe_screen.dart`
+  - `lib/features/recipe/views/recipe_detail_screen.dart`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - Explore(+검색): 내 `authorId` 글 제외.
+  - 시드: `seed_mock-…` 고정 id; 예전 샘플 중복은 시작 시 cleanup.
+  - 남의 글 **Cook your version** → 작성 폼 프리필 + `parentRecipeId`.
+  - 내 글 상세 **Edit** → 같은 문서 업데이트.
+
+## [2026-11-25 12:55] [step] Remove one-tap Remix button
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/views/recipe_detail_screen.dart`
+  - `lib/features/recipe/services/recipe_service.dart`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 상세 AppBar **Remix** 원클릭 복사 제거. (참고 레시피는 나중에 작성 플로우로)
+
+## [2026-11-25 12:40] [step] Author can delete own recipe posts
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/services/recipe_service.dart`
+  - `lib/features/recipe/services/mock_recipe_service.dart`
+  - `lib/features/recipe/views/recipe_detail_screen.dart`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 상세에서 **작성자만** 휴지통 → 확인 후 Firestore `recipes` 문서 삭제.
+  - 작성자만 삭제 가능.
+
 ## [2026-11-04 15:55] [fix] Deactivate reauthenticates before Auth delete
 
 - **생성/수정된 파일**

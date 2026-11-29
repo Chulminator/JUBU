@@ -12,6 +12,7 @@ import '../../auth/views/title_badge_unlock_screen.dart';
 import '../../cooking_mode/views/cooking_mode_screen.dart';
 import '../../messages/views/messages_screen.dart';
 import 'cook_profile_screen.dart';
+import 'create_recipe_screen.dart';
 import '../models/recipe_model.dart';
 import '../services/recipe_service.dart';
 
@@ -26,23 +27,24 @@ class RecipeDetailScreen extends StatefulWidget {
 }
 
 class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
+  late RecipeModel _recipe;
   late int _servings;
-  bool _remixBusy = false;
+  bool _deleteBusy = false;
 
   @override
   void initState() {
     super.initState();
-    _servings = widget.recipe.servings < 1 ? 2 : widget.recipe.servings;
+    _recipe = widget.recipe;
+    _servings = _recipe.servings < 1 ? 2 : _recipe.servings;
   }
 
   double get _scale {
-    final int base =
-        widget.recipe.servings < 1 ? 2 : widget.recipe.servings;
+    final int base = _recipe.servings < 1 ? 2 : _recipe.servings;
     return _servings / base;
   }
 
   Widget _coverImage() {
-    final url = widget.recipe.imageUrl;
+    final url = _recipe.imageUrl;
     if (url.startsWith('/') || url.contains(':\\') || !url.startsWith('http')) {
       final file = File(url);
       if (file.existsSync()) {
@@ -61,49 +63,94 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
     );
   }
 
-  Future<void> _remix() async {
-    if (_remixBusy) {
-      return;
-    }
+  bool get _isAuthor {
     final String? uid = FirebaseAuth.instance.currentUser?.uid;
-    final user = context.read<UserProvider>().currentUser;
-    if (uid == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Sign in to remix.')),
-      );
+    return uid != null &&
+        uid.isNotEmpty &&
+        uid == _recipe.authorId;
+  }
+
+  Future<void> _openEdit() async {
+    final RecipeModel? result = await Navigator.of(context).push<RecipeModel?>(
+      MaterialPageRoute<RecipeModel?>(
+        builder: (_) => CreateRecipeScreen(existing: _recipe),
+      ),
+    );
+    if (!mounted || result == null) {
       return;
     }
-    setState(() => _remixBusy = true);
+    setState(() {
+      _recipe = result;
+      _servings = _recipe.servings < 1 ? 2 : _recipe.servings;
+    });
+  }
+
+  Future<void> _openInspired() async {
+    await Navigator.of(context).push<RecipeModel?>(
+      MaterialPageRoute<RecipeModel?>(
+        builder: (_) => CreateRecipeScreen(inspiredBy: _recipe),
+      ),
+    );
+  }
+
+  Future<void> _confirmDelete() async {
+    if (_deleteBusy || !_isAuthor) {
+      return;
+    }
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          title: const Text('Delete post?'),
+          content: const Text(
+            'This permanently removes the recipe from JUBU. '
+            'This cannot be undone.',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(
+                'Delete',
+                style: TextStyle(color: AppColors.error),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+
+    setState(() => _deleteBusy = true);
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     try {
-      await RecipeService.instance.remixRecipe(
-        source: widget.recipe,
-        uid: uid,
-        username: user.username,
-        authorTitle: user.equippedTitle,
-      );
+      await RecipeService.instance.deleteRecipe(_recipe.id);
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Remix saved to your cook log.')),
+      Navigator.of(context).pop(true);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Post deleted.')),
       );
     } catch (e) {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Remix failed: $e', maxLines: 4)),
+      setState(() => _deleteBusy = false);
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not delete: $e', maxLines: 4)),
       );
-    } finally {
-      if (mounted) {
-        setState(() => _remixBusy = false);
-      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final recipe = widget.recipe;
+    final recipe = _recipe;
     final isImperial =
         context.watch<UserProvider>().currentUser.preferImperial;
     final int baseServings = recipe.servings < 1 ? 2 : recipe.servings;
@@ -115,13 +162,27 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
         foregroundColor: AppColors.onPrimary,
         title: Text(recipe.title),
         actions: <Widget>[
-          TextButton(
-            onPressed: _remixBusy ? null : _remix,
-            child: Text(
-              _remixBusy ? '…' : 'Remix',
-              style: const TextStyle(color: AppColors.onPrimary),
+          if (_isAuthor) ...<Widget>[
+            IconButton(
+              tooltip: 'Edit post',
+              onPressed: _openEdit,
+              icon: const Icon(Icons.edit_outlined),
             ),
-          ),
+            IconButton(
+              tooltip: 'Delete post',
+              onPressed: _deleteBusy ? null : _confirmDelete,
+              icon: _deleteBusy
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.onPrimary,
+                      ),
+                    )
+                  : const Icon(Icons.delete_outline),
+            ),
+          ],
         ],
       ),
       body: ListView(
@@ -140,13 +201,13 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
           const SizedBox(height: 6),
           Text(
             '${recipe.cookingTimeMinutes} min · ${recipe.category}'
-            '${recipe.remixCount > 0 ? ' · ${recipe.remixCount} remixes' : ''}',
+            '${recipe.remixCount > 0 ? ' · ${recipe.remixCount} versions' : ''}',
             style: AppTextStyles.bodySmall,
           ),
           if (recipe.parentRecipeId != null) ...<Widget>[
             const SizedBox(height: 4),
             Text(
-              'Remixed from another cook',
+              'Inspired by another cook on JUBU',
               style: AppTextStyles.bodySmall.copyWith(
                 color: AppColors.secondary,
               ),
@@ -380,32 +441,64 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(12),
-          child: SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () async {
-                await Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => CookingModeScreen(recipe: recipe),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (!_isAuthor) ...<Widget>[
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: _openInspired,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.primary,
+                      side: const BorderSide(color: AppColors.primary),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text(
+                      'Cook your version',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
-                );
-                if (mounted) {
-                  setState(() {});
-                }
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: AppColors.onPrimary,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                ),
+                const SizedBox(height: 8),
+              ],
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => CookingModeScreen(recipe: recipe),
+                      ),
+                    );
+                    if (mounted) {
+                      setState(() {});
+                    }
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: AppColors.onPrimary,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text(
+                    'Start cooking mode',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
               ),
-              child: const Text(
-                'Start cooking mode',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-              ),
-            ),
+            ],
           ),
         ),
       ),

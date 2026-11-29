@@ -84,6 +84,12 @@ class MockRecipeService {
     _recipes.insert(0, recipe);
   }
 
+  static bool deleteRecipe(String recipeId) {
+    final int before = _recipes.length;
+    _recipes.removeWhere((RecipeModel r) => r.id == recipeId);
+    return _recipes.length < before;
+  }
+
   static RecipeModel? findById(String id) {
     for (final recipe in _recipes) {
       if (recipe.id == id) {
