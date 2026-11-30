@@ -62,10 +62,18 @@ service cloud.firestore {
       allow create, delete: if isOwner(userId);
       allow update: if isOwner(userId) || onlySelfOnFollowerList();
 
-      // In-app inbox. Owner reads/marks read; others may create follow/message
-      // rows for this user; owner may create pending_rating for self.
+      // In-app inbox. Digests: one unread row for messages, one for follows.
       match /notifications/{notifId} {
+        function isDigestType() {
+          return request.resource.data.type in ['follow', 'message'];
+        }
+
+        function actorInDigest() {
+          return request.auth.uid in request.resource.data.actorIds;
+        }
+
         allow read: if isOwner(userId);
+        allow delete: if isOwner(userId);
         allow update: if (
           isOwner(userId)
           && request.resource.data.diff(resource.data)
@@ -74,15 +82,10 @@ service cloud.firestore {
         ) || (
           signedIn()
           && userId != request.auth.uid
-          && resource.data.type == 'message'
-          && request.resource.data.type == 'message'
-          && resource.data.actorId == request.auth.uid
-          && request.resource.data.actorId == request.auth.uid
-          && request.resource.data.diff(resource.data)
-              .affectedKeys()
-              .hasOnly(['body', 'title', 'read', 'createdAt', 'actorUsername', 'chatPeerId'])
+          && resource.data.type in ['follow', 'message']
+          && request.resource.data.type == resource.data.type
+          && actorInDigest()
         );
-        allow delete: if isOwner(userId);
         allow create: if signedIn()
           && request.resource.data.actorId == request.auth.uid
           && request.resource.data.keys().hasAll([
@@ -91,7 +94,8 @@ service cloud.firestore {
           && (
             (
               userId != request.auth.uid
-              && request.resource.data.type in ['follow', 'message']
+              && isDigestType()
+              && actorInDigest()
             )
             || (
               isOwner(userId)

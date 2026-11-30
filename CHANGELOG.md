@@ -11,6 +11,39 @@ JUBU 작업 이력입니다. **최신 항목이 위에** 오도록 적습니다.
 
 ---
 
+## [2026-11-30 14:45] [step] Digest notifications (bundle messages & follows)
+
+- **생성/수정된 파일**
+  - `lib/features/notifications/models/app_notification.dart`
+  - `lib/features/notifications/services/notification_service.dart`
+  - `lib/features/notifications/views/notifications_screen.dart`
+  - `firestore.rules`
+  - `functions/index.js`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 메시지 → 고정 `digest_messages` 한 줄, 팔로우 → `digest_follows` 한 줄로 묶음.
+  - 푸시도 collapseKey로 타입당 배너 하나 갱신. Rules 재Publish + functions 재deploy.
+
+## [2026-11-30 14:30] [step] FCM opt-in push, chat badge polish, My Log header
+
+- **생성/수정된 파일**
+  - `lib/features/notifications/services/push_messaging_service.dart`
+  - `lib/features/auth/models/user_model.dart`
+  - `lib/features/auth/providers/user_provider.dart`
+  - `lib/main.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/messages/views/messages_screen.dart`
+  - `android/app/src/main/AndroidManifest.xml`
+  - `functions/index.js` + `functions/package.json`
+  - `firebase.json`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - FCM 토큰 저장 + Settings에서 **Push: messages / follows** (기본 OFF).
+  - Cloud Function이 알림 문서 생성 시 FCM 발송 (`firebase deploy --only functions`).
+  - Messages 탭·목록 미읽음 뱃지 정리, My Log 프로필 헤더(아바타·@닉·칭호).
+
 ## [2026-11-25 16:00] [step] In-app notifications inbox
 
 - **생성/수정된 파일**

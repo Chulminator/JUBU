@@ -280,42 +280,19 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
                   tabs: <Widget>[
                     const Tab(icon: Icon(Icons.home_outlined)),
                     const Tab(icon: Icon(Icons.search)),
-                    const Tab(icon: Icon(Icons.chat_bubble_outline)),
+                    Tab(
+                      icon: Badge(
+                        isLabelVisible: _unreadChats > 0,
+                        label: Text(
+                          _unreadChats > 9 ? '9+' : '$_unreadChats',
+                          style: const TextStyle(fontSize: 10),
+                        ),
+                        child: const Icon(Icons.chat_bubble_outline),
+                      ),
+                    ),
                     Tab(icon: _ProfileTabIcon(photoUrl: photoUrl)),
                   ],
                 ),
-                if (_unreadChats > 0)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: Row(
-                        children: <Widget>[
-                          const Expanded(child: SizedBox.shrink()),
-                          const Expanded(child: SizedBox.shrink()),
-                          Expanded(
-                            child: Center(
-                              child: SizedBox(
-                                width: 24,
-                                height: 24,
-                                child: Stack(
-                                  clipBehavior: Clip.none,
-                                  children: <Widget>[
-                                    Positioned(
-                                      right: -2,
-                                      bottom: -2,
-                                      child: _UnreadChatBadge(
-                                        count: _unreadChats,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                          const Expanded(child: SizedBox.shrink()),
-                        ],
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),
@@ -406,6 +383,50 @@ class _SettingsEndDrawer extends StatelessWidget {
                 style: AppTextStyles.bodySmall,
               ),
               onTap: () => _pickProfilePhoto(context),
+            ),
+            SwitchListTile(
+              secondary: const Icon(Icons.chat_bubble_outline),
+              title: const Text('Push: messages'),
+              subtitle: Text(
+                'Lock-screen alert when someone messages you (off by default)',
+                style: AppTextStyles.bodySmall,
+              ),
+              value: user.pushMessages,
+              activeThumbColor: AppColors.primary,
+              onChanged: (bool value) async {
+                final bool saved = await context
+                    .read<UserProvider>()
+                    .updatePreferences(pushMessages: value);
+                if (!saved && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Could not save notification setting.'),
+                    ),
+                  );
+                }
+              },
+            ),
+            SwitchListTile(
+              secondary: const Icon(Icons.person_add_alt_1_outlined),
+              title: const Text('Push: follows'),
+              subtitle: Text(
+                'Lock-screen alert when someone follows you (off by default)',
+                style: AppTextStyles.bodySmall,
+              ),
+              value: user.pushFollows,
+              activeThumbColor: AppColors.primary,
+              onChanged: (bool value) async {
+                final bool saved = await context
+                    .read<UserProvider>()
+                    .updatePreferences(pushFollows: value);
+                if (!saved && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Could not save notification setting.'),
+                    ),
+                  );
+                }
+              },
             ),
             ListTile(
               leading: const Icon(Icons.tune),
@@ -1386,15 +1407,56 @@ class _MyLogView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final user = context.watch<UserProvider>().currentUser;
+    final String handle =
+        user.username.trim().isEmpty ? 'chef' : user.username.trim();
+    final String? title = user.equippedTitle?.trim();
 
     return Column(
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-          child: FollowCountsBar(
-            profileUid: user.uid,
-            followerUids: user.followerUids,
-            followingUids: user.followingUids,
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Column(
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  _ProfileAvatar(photoUrl: user.photoUrl, radius: 36),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          '@$handle',
+                          style: AppTextStyles.subtitle.copyWith(fontSize: 18),
+                        ),
+                        if (title != null && title.isNotEmpty) ...<Widget>[
+                          const SizedBox(height: 4),
+                          Text(
+                            title,
+                            style: AppTextStyles.bodySmall.copyWith(
+                              color: AppColors.secondary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 4),
+                        Text(
+                          '${recipes.length} cook log'
+                          '${recipes.length == 1 ? '' : 's'}',
+                          style: AppTextStyles.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              FollowCountsBar(
+                profileUid: user.uid,
+                followerUids: user.followerUids,
+                followingUids: user.followingUids,
+              ),
+            ],
           ),
         ),
         Expanded(
@@ -1429,33 +1491,3 @@ class _MyLogView extends StatelessWidget {
   }
 }
 
-/// Small red circle on the bottom-right corner of the messages icon.
-class _UnreadChatBadge extends StatelessWidget {
-  const _UnreadChatBadge({required this.count});
-
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    final String label = count > 9 ? '9+' : '$count';
-    return Container(
-      width: 14,
-      height: 14,
-      alignment: Alignment.center,
-      decoration: const BoxDecoration(
-        color: Color(0xFFED4956),
-        shape: BoxShape.circle,
-      ),
-      child: Text(
-        label,
-        textAlign: TextAlign.center,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 8,
-          fontWeight: FontWeight.w700,
-          height: 1,
-        ),
-      ),
-    );
-  }
-}

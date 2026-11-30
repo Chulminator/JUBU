@@ -93,13 +93,9 @@ class MessagesScreen extends StatelessWidget {
                 ),
               ),
               trailing: t.unread
-                  ? Container(
-                      width: 10,
-                      height: 10,
-                      decoration: const BoxDecoration(
-                        color: AppColors.primary,
-                        shape: BoxShape.circle,
-                      ),
+                  ? Badge(
+                      label: const Text('1'),
+                      backgroundColor: const Color(0xFFED4956),
                     )
                   : null,
               onTap: () {

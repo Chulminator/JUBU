@@ -6,6 +6,7 @@ import 'core/constants/app_colors.dart';
 import 'features/auth/providers/user_provider.dart';
 import 'features/auth/services/auth_service.dart';
 import 'features/auth/views/auth_gate.dart';
+import 'features/notifications/services/push_messaging_service.dart';
 import 'firebase_options.dart';
 
 Future<void> main() async {
@@ -13,6 +14,7 @@ Future<void> main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+  await PushMessagingService.setupBackgroundHandler();
   runApp(const MainApp());
 }
 

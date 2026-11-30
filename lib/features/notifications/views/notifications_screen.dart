@@ -1,10 +1,13 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
+import '../../auth/providers/user_provider.dart';
 import '../../messages/views/messages_screen.dart';
 import '../../recipe/views/cook_profile_screen.dart';
+import '../../recipe/views/follow_list_screen.dart';
 import '../../recipe/views/pending_ratings_screen.dart';
 import '../../recipe/views/rate_recipe_screen.dart';
 import '../../recipe/services/recipe_service.dart';
@@ -28,6 +31,20 @@ class NotificationsScreen extends StatelessWidget {
     }
     switch (n.type) {
       case NotificationType.follow:
+        if (n.isDigest || n.count > 1 || n.actorIds.length > 1) {
+          final user = context.read<UserProvider>().currentUser;
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => FollowListScreen(
+                profileUid: myUid,
+                followerUids: user.followerUids,
+                followingUids: user.followingUids,
+                initialTab: 0,
+              ),
+            ),
+          );
+          return;
+        }
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => CookProfileScreen(
@@ -38,6 +55,22 @@ class NotificationsScreen extends StatelessWidget {
         );
         return;
       case NotificationType.message:
+        if (n.isDigest && n.count > 1) {
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => Scaffold(
+                backgroundColor: AppColors.background,
+                appBar: AppBar(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: AppColors.onPrimary,
+                  title: const Text('Messages'),
+                ),
+                body: const MessagesScreen(),
+              ),
+            ),
+          );
+          return;
+        }
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => ChatThreadScreen(
@@ -114,7 +147,10 @@ class NotificationsScreen extends StatelessWidget {
           title: const Text('Notifications'),
         ),
         body: Center(
-          child: Text('Sign in to see notifications.', style: AppTextStyles.bodySmall),
+          child: Text(
+            'Sign in to see notifications.',
+            style: AppTextStyles.bodySmall,
+          ),
         ),
       );
     }

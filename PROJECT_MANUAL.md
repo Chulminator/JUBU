@@ -26,7 +26,7 @@
 - 오른쪽 아래 **+** 로 새 레시피 / 요리 일지 작성 (갤러리 사진 포함)
 - 왼쪽 아래 **버그 아이콘** → Debug hub (화면 이동·칭호 해금 데모)
 
-아직 없는 것: 푸시(FCM) 알림 등. (앱 안 알림 인박스는 있음)
+푸시(FCM): Settings에서 **메시지/팔로우만** 옵트인 (기본 OFF). Cloud Function deploy 필요.
 
 ---
 
@@ -169,12 +169,12 @@ AppBar의 시험관/자 **임시 토글은 제거**되었습니다. 단위는 �
 |--------|----|----------------|
 | 집 | Friends (홈) | 세로로 긴 사진(280) + 제목 + **별점 \| @username** + 설명(2줄+More) + `#hashtags` |
 | 돋보기 | Explore | 상단 검색창 + **사진만** 3열 그리드 |
-| 말풍선 | Messages | Firestore 대화 목록 (없으면 안내 문구) |
-| 원형 프로필 | My Log | 상단 **Followers \| Following** 바 + **사진만** 3열 그리드 |
+| 말풍선 | Messages | 대화 목록 + **미읽음 뱃지** (탭·목록) |
+| 원형 프로필 | My Log | 아바타·@닉·칭호 + **Followers \| Following** + 사진 3열 |
 
 **설정 (톱니바퀴)**  
 - 오른쪽 `endDrawer`  
-- **Profile photo** / **Profile & units** / **Awaiting your rating**(대기 목록) / **Title badge**(목록에서 장착) / **Deactivate account** / **Sign out**
+- **Push: messages / follows** (기본 OFF) / Profile photo / Profile & units / Awaiting rating / Title badge / Deactivate / Sign out
 
 **디버그 FAB**  
 - 피드 **왼쪽 아래** 작은 버그 버튼 → `DebugHubScreen` (Feed / Detail / Create / Cooking / Pending / Rate / Login / Onboarding / 칭호 해금 데모 / pending 큐 추가)
@@ -356,9 +356,35 @@ Cooking Mode를 **Done cooking**하면 바로 `RateRecipeScreen`이 열립니다
 ### 3.10 인앱 알림 (`NotificationsScreen`)
 
 1. 피드 AppBar **벨** → 알림 목록 (미읽음이면 숫자 뱃지)
-2. 생기는 경우: 누군가 **Follow** / **메시지** / 요리 후 **별점 대기**
-3. 항목 탭 → 프로필 / 채팅 / 별점 화면. **Mark all read** 가능
-4. `firestore.rules`에 `users/{uid}/notifications` Publish 필요
+2. **묶음(digest):** 메시지·팔로우는 각각 **한 줄**만 유지  
+   - `Unread messages` — “@emily and 2 others messaged you”  
+   - `New followers` — “@alex and 1 other started following you”  
+   - 읽음 처리 전까지 같은 줄이 갱신됨 (건별로 안 쌓임)
+3. 탭 → Messages 목록 / Followers 목록 / 별점 화면. **Mark all read** 가능
+4. `firestore.rules` notifications Publish 필요
+
+### 3.11 푸시(FCM) — 메시지·팔로우만 (옵트인)
+
+**언제 잠금화면에 뜨나 (앱이 꺼져 있어도)**
+
+| 상황 | 조건 | 결과 |
+|------|------|------|
+| Emily가 민수에게 채팅 | 민수가 Settings → **Push: messages** ON + Function deploy됨 | 민수 폰: “New message / @emily: …” |
+| Emily가 민수를 Follow | 민수가 **Push: follows** ON + Function deploy | 민수 폰: “New follower / @emily started following you” |
+| 위와 같지만 스위치 OFF | (기본값) | **푸시 없음**. 앱 켜면 벨 인박스에만 쌓임 |
+| 별점 대기 | — | **푸시 안 함** (인박스만) |
+
+**배포 (한 번)**
+```bash
+cd functions && npm install
+firebase deploy --only functions
+```
+Blaze 요금제 + Android에서 알림 권한 허용 필요.
+
+### 3.12 메시지 미읽음 뱃지
+
+1. Emily가 메시지 보냄 → 민수 하단 Messages 아이콘에 숫자, 목록 줄에 **1**
+2. 민수가 채팅방 입장 → `markRead` → 뱃지 사라짐
 
 ---
 
@@ -387,7 +413,9 @@ Cooking Mode를 **Done cooking**하면 바로 `RateRecipeScreen`이 열립니다
 - [x] 내 글 수정 (상세 Edit)
 - [x] Messages Firestore 저장 (chats + messages)
 - [x] 인앱 알림 (벨 + `users/{uid}/notifications`)
-- [ ] 푸시 알림 (FCM)
+- [x] 메시지 미읽음 뱃지 (탭 + 목록)
+- [x] My Log 프로필 헤더
+- [x] FCM 옵트인 푸시 (메시지·팔로우) + Cloud Function
 
 ---
 

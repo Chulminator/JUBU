@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../notifications/services/notification_service.dart';
+import '../../notifications/services/push_messaging_service.dart';
 import '../models/user_model.dart';
 import '../services/user_service.dart';
 
@@ -82,6 +83,9 @@ class UserProvider extends ChangeNotifier {
         return;
       }
       _readyUid = firebaseUser.uid;
+      // Register FCM token (push still opt-in via Settings).
+      // ignore: unawaited_futures
+      PushMessagingService.instance.startForUser(firebaseUser.uid);
     } catch (_) {
       if (generation != _generation) {
         return;
@@ -105,6 +109,8 @@ class UserProvider extends ChangeNotifier {
     List<String>? followingUids,
     List<String>? pendingRatingIds,
     int? cookCount,
+    bool? pushMessages,
+    bool? pushFollows,
   }) async {
     final UserModel previous = _currentUser;
     final String? previousUsername =
@@ -120,6 +126,8 @@ class UserProvider extends ChangeNotifier {
       followingUids: followingUids,
       pendingRatingIds: pendingRatingIds,
       cookCount: cookCount,
+      pushMessages: pushMessages,
+      pushFollows: pushFollows,
     );
     notifyListeners();
     final bool saved = await _persist(previousUsername: previousUsername);

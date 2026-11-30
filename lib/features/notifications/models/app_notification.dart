@@ -46,6 +46,9 @@ class AppNotification {
     required this.createdAt,
     this.recipeId,
     this.chatPeerId,
+    this.actorIds = const <String>[],
+    this.actorUsernames = const <String>[],
+    this.count = 1,
   });
 
   final String id;
@@ -59,11 +62,20 @@ class AppNotification {
   final String? recipeId;
   final String? chatPeerId;
 
+  /// Digests: everyone who contributed since last read.
+  final List<String> actorIds;
+  final List<String> actorUsernames;
+  final int count;
+
+  bool get isDigest =>
+      id == NotificationServiceIds.digestMessages ||
+      id == NotificationServiceIds.digestFollows;
+
   factory AppNotification.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> doc,
   ) {
     final Map<String, dynamic> data = doc.data() ?? <String, dynamic>{};
-    final Object? created = data['createdAt'];
+    final Object? created = data['updatedAt'] ?? data['createdAt'];
     return AppNotification(
       id: doc.id,
       type: NotificationTypeX.fromFirestore(data['type'] as String?),
@@ -75,6 +87,21 @@ class AppNotification {
       createdAt: created is Timestamp ? created.toDate() : DateTime.now(),
       recipeId: data['recipeId'] as String?,
       chatPeerId: data['chatPeerId'] as String?,
+      actorIds: (data['actorIds'] as List<dynamic>?)
+              ?.map((dynamic e) => e.toString())
+              .toList() ??
+          const <String>[],
+      actorUsernames: (data['actorUsernames'] as List<dynamic>?)
+              ?.map((dynamic e) => e.toString())
+              .toList() ??
+          const <String>[],
+      count: (data['count'] as num?)?.toInt() ?? 1,
     );
   }
+}
+
+/// Fixed digest document ids.
+class NotificationServiceIds {
+  static const String digestMessages = 'digest_messages';
+  static const String digestFollows = 'digest_follows';
 }

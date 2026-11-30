@@ -13,6 +13,9 @@ class UserModel {
     this.followerUids = const <String>[],
     this.pendingRatingIds = const <String>[],
     this.cookCount = 0,
+    this.fcmToken = '',
+    this.pushMessages = false,
+    this.pushFollows = false,
   });
 
   final String uid;
@@ -45,6 +48,15 @@ class UserModel {
   /// Times the user finished Cooking Mode with a submitted rating.
   final int cookCount;
 
+  /// Device FCM token (kept so profile saves do not wipe it).
+  final String fcmToken;
+
+  /// Opt-in: lock-screen push for new chat messages (default off).
+  final bool pushMessages;
+
+  /// Opt-in: lock-screen push for new followers (default off).
+  final bool pushFollows;
+
   Map<String, dynamic> toFirestore() {
     return <String, dynamic>{
       'username': username,
@@ -58,6 +70,9 @@ class UserModel {
       'followerUids': followerUids,
       'pendingRatingIds': pendingRatingIds,
       'cookCount': cookCount,
+      'fcmToken': fcmToken,
+      'pushMessages': pushMessages,
+      'pushFollows': pushFollows,
     };
   }
 
@@ -90,6 +105,9 @@ class UserModel {
               .toList() ??
           const <String>[],
       cookCount: (data['cookCount'] as num?)?.toInt() ?? 0,
+      fcmToken: data['fcmToken'] as String? ?? '',
+      pushMessages: data['pushMessages'] as bool? ?? false,
+      pushFollows: data['pushFollows'] as bool? ?? false,
     );
   }
 
@@ -107,6 +125,9 @@ class UserModel {
     List<String>? followerUids,
     List<String>? pendingRatingIds,
     int? cookCount,
+    String? fcmToken,
+    bool? pushMessages,
+    bool? pushFollows,
   }) {
     return UserModel(
       uid: uid ?? this.uid,
@@ -123,6 +144,9 @@ class UserModel {
       followerUids: followerUids ?? this.followerUids,
       pendingRatingIds: pendingRatingIds ?? this.pendingRatingIds,
       cookCount: cookCount ?? this.cookCount,
+      fcmToken: fcmToken ?? this.fcmToken,
+      pushMessages: pushMessages ?? this.pushMessages,
+      pushFollows: pushFollows ?? this.pushFollows,
     );
   }
 }

@@ -1,0 +1,66 @@
+const {onDocumentWritten} = require("firebase-functions/v2/firestore");
+const {initializeApp} = require("firebase-admin/app");
+const {getFirestore} = require("firebase-admin/firestore");
+const {getMessaging} = require("firebase-admin/messaging");
+
+initializeApp();
+
+/**
+ * Digests upsert the same docs (digest_messages / digest_follows).
+ * Use collapseKey so the lock screen shows one updating banner per type.
+ */
+exports.sendPushOnNotification = onDocumentWritten(
+  "users/{userId}/notifications/{notifId}",
+  async (event) => {
+    const after = event.data.after;
+    if (!after.exists) {
+      return;
+    }
+    const data = after.data() || {};
+    const type = data.type;
+    if (type !== "message" && type !== "follow") {
+      return;
+    }
+    if (data.read === true) {
+      return;
+    }
+
+    const userId = event.params.userId;
+    const userSnap = await getFirestore().collection("users").doc(userId).get();
+    if (!userSnap.exists) {
+      return;
+    }
+    const user = userSnap.data() || {};
+    const token = user.fcmToken;
+    if (!token) {
+      console.log("No fcmToken for", userId);
+      return;
+    }
+
+    if (type === "message" && user.pushMessages !== true) {
+      return;
+    }
+    if (type === "follow" && user.pushFollows !== true) {
+      return;
+    }
+
+    await getMessaging().send({
+      token,
+      notification: {
+        title: data.title || "JUBU",
+        body: data.body || "",
+      },
+      data: {
+        type: String(type),
+        actorId: String(data.actorId || ""),
+      },
+      android: {
+        priority: "high",
+        collapseKey: type === "message" ? "jubu_messages" : "jubu_follows",
+        notification: {
+          tag: type === "message" ? "jubu_messages" : "jubu_follows",
+        },
+      },
+    });
+  },
+);
