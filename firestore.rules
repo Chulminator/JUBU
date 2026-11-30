@@ -66,10 +66,22 @@ service cloud.firestore {
       // rows for this user; owner may create pending_rating for self.
       match /notifications/{notifId} {
         allow read: if isOwner(userId);
-        allow update: if isOwner(userId)
+        allow update: if (
+          isOwner(userId)
           && request.resource.data.diff(resource.data)
               .affectedKeys()
-              .hasOnly(['read']);
+              .hasOnly(['read'])
+        ) || (
+          signedIn()
+          && userId != request.auth.uid
+          && resource.data.type == 'message'
+          && request.resource.data.type == 'message'
+          && resource.data.actorId == request.auth.uid
+          && request.resource.data.actorId == request.auth.uid
+          && request.resource.data.diff(resource.data)
+              .affectedKeys()
+              .hasOnly(['body', 'title', 'read', 'createdAt', 'actorUsername', 'chatPeerId'])
+        );
         allow delete: if isOwner(userId);
         allow create: if signedIn()
           && request.resource.data.actorId == request.auth.uid

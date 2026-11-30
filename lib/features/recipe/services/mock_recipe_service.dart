@@ -112,7 +112,6 @@ class MockRecipeService {
       authorTitle: 'K-Banchan Craftsman',
       imageUrl:
           'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80',
-      category: 'Korean',
       cookingTimeMinutes: 20,
       ingredients: <Ingredient>[
         Ingredient(name: 'Tofu', amount: 400, unit: 'g'),
@@ -161,7 +160,6 @@ class MockRecipeService {
       authorTitle: 'Fusion Alchemist',
       imageUrl:
           'https://images.unsplash.com/photo-1621996346565-e3dbc646d9a9?auto=format&fit=crop&w=800&q=80',
-      category: 'Fusion',
       cookingTimeMinutes: 25,
       ingredients: <Ingredient>[
         Ingredient(name: 'Pasta', amount: 200, unit: 'g'),
@@ -209,7 +207,6 @@ class MockRecipeService {
       username: 'Alex',
       imageUrl:
           'https://images.unsplash.com/photo-1547592166-23acba624cda?auto=format&fit=crop&w=800&q=80',
-      category: 'Korean',
       cookingTimeMinutes: 40,
       ingredients: <Ingredient>[
         Ingredient(name: 'Dried seaweed', amount: 20, unit: 'g'),

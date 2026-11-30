@@ -41,7 +41,6 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
 
   final TextEditingController _title = TextEditingController();
   final TextEditingController _description = TextEditingController();
-  final TextEditingController _category = TextEditingController();
   final TextEditingController _cookTime = TextEditingController();
   final TextEditingController _servings = TextEditingController(text: '2');
   final TextEditingController _hashtags = TextEditingController(text: '#');
@@ -86,7 +85,6 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
   void _prefill(RecipeModel source, {required bool inspired}) {
     _title.text = inspired ? source.title : source.title;
     _description.text = source.description;
-    _category.text = source.category;
     _cookTime.text = '${source.cookingTimeMinutes}';
     _servings.text = '${source.servings < 1 ? 2 : source.servings}';
     _hashtags.text = source.hashtagsLine.isEmpty ? '#' : source.hashtagsLine;
@@ -133,7 +131,6 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
   void dispose() {
     _title.dispose();
     _description.dispose();
-    _category.dispose();
     _cookTime.dispose();
     _servings.dispose();
     _hashtags.dispose();
@@ -358,8 +355,6 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
       username: user.username,
       authorTitle: user.equippedTitle,
       imageUrl: coverUrl,
-      category:
-          _category.text.trim().isEmpty ? 'Korean' : _category.text.trim(),
       cookingTimeMinutes: int.tryParse(_cookTime.text.trim()) ?? 0,
       ingredients: ingredients,
       steps: uploadedSteps,
@@ -484,34 +479,16 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
                   (v == null || v.trim().isEmpty) ? 'Enter a title' : null,
             ),
             const SizedBox(height: 10),
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: TextFormField(
-                    controller: _cookTime,
-                    style: AppTextStyles.body,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: <TextInputFormatter>[
-                      FilteringTextInputFormatter.digitsOnly,
-                    ],
-                    decoration: _field('Cook time (min)'),
-                    validator: (String? v) => (v == null || v.trim().isEmpty)
-                        ? 'Required'
-                        : null,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextFormField(
-                    controller: _category,
-                    style: AppTextStyles.body,
-                    decoration: _field(
-                      'Category',
-                      hint: 'Korean, Fusion…',
-                    ),
-                  ),
-                ),
+            TextFormField(
+              controller: _cookTime,
+              style: AppTextStyles.body,
+              keyboardType: TextInputType.number,
+              inputFormatters: <TextInputFormatter>[
+                FilteringTextInputFormatter.digitsOnly,
               ],
+              decoration: _field('Cook time (min)'),
+              validator: (String? v) =>
+                  (v == null || v.trim().isEmpty) ? 'Required' : null,
             ),
             const SizedBox(height: 10),
             TextFormField(

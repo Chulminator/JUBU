@@ -130,7 +130,6 @@ class RecipeService {
         username: recipe.username,
         authorTitle: recipe.authorTitle,
         imageUrl: recipe.imageUrl,
-        category: recipe.category,
         cookingTimeMinutes: recipe.cookingTimeMinutes,
         ingredients: recipe.ingredients,
         steps: recipe.steps,

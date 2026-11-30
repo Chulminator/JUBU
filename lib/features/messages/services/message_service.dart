@@ -38,6 +38,7 @@ class ChatThreadSummary {
     required this.peerName,
     required this.lastMessage,
     required this.updatedAt,
+    required this.unread,
   });
 
   final String chatId;
@@ -45,6 +46,7 @@ class ChatThreadSummary {
   final String peerName;
   final String lastMessage;
   final DateTime updatedAt;
+  final bool unread;
 }
 
 /// Firestore chats: `chats/{chatId}` + `messages` subcollection.
@@ -93,6 +95,13 @@ class MessageService {
           orElse: () => '',
         );
         final Object? updated = data['updatedAt'];
+        final List<String> unreadBy = _stringList(data['unreadBy']);
+        final List<String> seenBy = _stringList(data['seenBy']);
+        final String lastSender = data['lastSenderId'] as String? ?? '';
+        final bool unread = unreadBy.contains(myUid) ||
+            (lastSender.isNotEmpty &&
+                lastSender != myUid &&
+                !seenBy.contains(myUid));
         return ChatThreadSummary(
           chatId: doc.id,
           peerId: peerId,
@@ -102,6 +111,7 @@ class MessageService {
           lastMessage: data['lastMessage'] as String? ?? '',
           updatedAt:
               updated is Timestamp ? updated.toDate() : DateTime.now(),
+          unread: unread,
         );
       }).toList();
       list.sort(
@@ -110,6 +120,40 @@ class MessageService {
       );
       return list;
     });
+  }
+
+  List<String> _stringList(Object? raw) {
+    if (raw is! List) {
+      return const <String>[];
+    }
+    return raw.map((dynamic e) => e.toString()).toList();
+  }
+
+  /// Chats whose latest message is still unread by [myUid].
+  Stream<int> watchUnreadCount(String myUid) {
+    if (myUid.isEmpty) {
+      return Stream<int>.value(0);
+    }
+    return watchInbox(myUid).map(
+      (List<ChatThreadSummary> list) =>
+          list.where((ChatThreadSummary thread) => thread.unread).length,
+    );
+  }
+
+  /// Clears the badge for this chat. Safe if the chat doc does not exist yet.
+  Future<void> markRead({
+    required String myUid,
+    required String peerId,
+  }) async {
+    if (myUid.isEmpty || peerId.isEmpty) {
+      return;
+    }
+    try {
+      await _chats.doc(chatIdFor(myUid, peerId)).update(<String, dynamic>{
+        'unreadBy': FieldValue.arrayRemove(<String>[myUid]),
+        'seenBy': FieldValue.arrayUnion(<String>[myUid]),
+      });
+    } catch (_) {}
   }
 
   /// Creates/updates the chat doc and appends a message.
@@ -137,6 +181,9 @@ class MessageService {
         },
         'lastMessage': clean,
         'updatedAt': now,
+        'lastSenderId': myUid,
+        'unreadBy': <String>[peerId],
+        'seenBy': <String>[myUid],
       },
       SetOptions(merge: true),
     );

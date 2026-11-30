@@ -9,10 +9,13 @@ import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
+import '../../auth/models/user_model.dart';
 import '../../auth/providers/user_provider.dart';
 import '../../auth/services/auth_service.dart';
+import '../../auth/services/user_service.dart';
 import '../../auth/views/onboarding_screen.dart';
 import '../../debug/views/debug_hub_screen.dart';
+import '../../messages/services/message_service.dart';
 import '../../messages/views/messages_screen.dart';
 import '../../notifications/services/notification_service.dart';
 import '../../notifications/views/notifications_screen.dart';
@@ -42,6 +45,9 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
   bool _useMock = false;
   bool _seedAttempted = false;
   bool _seedCleanupAttempted = false;
+  int _unreadChats = 0;
+  String? _unreadListenUid;
+  StreamSubscription<int>? _unreadSub;
 
   @override
   void initState() {
@@ -106,9 +112,30 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
     }
   }
 
+  void _listenForUnreadChats(String uid) {
+    if (_unreadListenUid == uid) {
+      return;
+    }
+    _unreadListenUid = uid;
+    _unreadSub?.cancel();
+    if (uid.isEmpty) {
+      _unreadChats = 0;
+      return;
+    }
+    _unreadSub = MessageService.instance.watchUnreadCount(uid).listen(
+      (int count) {
+        if (!mounted || _unreadChats == count) {
+          return;
+        }
+        setState(() => _unreadChats = count);
+      },
+    );
+  }
+
   @override
   void dispose() {
     _recipesSub?.cancel();
+    _unreadSub?.cancel();
     super.dispose();
   }
 
@@ -138,10 +165,18 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
     final List<RecipeModel> friendsRecipes = recipes
         .where((RecipeModel r) => following.contains(r.authorId))
         .toList(growable: false);
+    final List<RecipeModel> sampleRecipes = MockRecipeService.getRecipes()
+        .where(
+          (RecipeModel r) => r.authorId != MockRecipeService.currentUserId,
+        )
+        .toList(growable: false);
+    final bool showSampleFriends = friendsRecipes.isEmpty;
+    final bool showSampleExplore = exploreRecipes.isEmpty;
     final List<RecipeModel> myRecipes =
         _useMock ? MockRecipeService.getMyRecipes() : _myRecipes;
     final photoUrl =
         context.watch<UserProvider>().currentUser.photoUrl.trim();
+    _listenForUnreadChats(myUid);
 
     return DefaultTabController(
       length: 4,
@@ -198,8 +233,14 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
           children: <Widget>[
             TabBarView(
               children: <Widget>[
-                _FriendsFeedView(recipes: friendsRecipes),
-                _RecipeOnlyMetaGrid(recipes: exploreRecipes),
+                _FriendsFeedView(
+                  recipes: showSampleFriends ? sampleRecipes : friendsRecipes,
+                  showingSamples: showSampleFriends,
+                ),
+                _RecipeOnlyMetaGrid(
+                  recipes: showSampleExplore ? sampleRecipes : exploreRecipes,
+                  showingSamples: showSampleExplore,
+                ),
                 const MessagesScreen(),
                 _MyLogView(recipes: myRecipes),
               ],
@@ -228,16 +269,53 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
           color: AppColors.cardBackground,
           elevation: 8,
           child: SafeArea(
-            child: TabBar(
-              labelColor: AppColors.primary,
-              unselectedLabelColor: AppColors.textSecondary,
-              indicatorColor: AppColors.primary,
-              indicatorSize: TabBarIndicatorSize.label,
-              tabs: <Widget>[
-                const Tab(icon: Icon(Icons.home_outlined)),
-                const Tab(icon: Icon(Icons.search)),
-                const Tab(icon: Icon(Icons.chat_bubble_outline)),
-                Tab(icon: _ProfileAvatar(photoUrl: photoUrl, radius: 12)),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: <Widget>[
+                TabBar(
+                  labelColor: AppColors.primary,
+                  unselectedLabelColor: AppColors.textSecondary,
+                  indicatorColor: AppColors.primary,
+                  indicatorSize: TabBarIndicatorSize.label,
+                  tabs: <Widget>[
+                    const Tab(icon: Icon(Icons.home_outlined)),
+                    const Tab(icon: Icon(Icons.search)),
+                    const Tab(icon: Icon(Icons.chat_bubble_outline)),
+                    Tab(icon: _ProfileTabIcon(photoUrl: photoUrl)),
+                  ],
+                ),
+                if (_unreadChats > 0)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Row(
+                        children: <Widget>[
+                          const Expanded(child: SizedBox.shrink()),
+                          const Expanded(child: SizedBox.shrink()),
+                          Expanded(
+                            child: Center(
+                              child: SizedBox(
+                                width: 24,
+                                height: 24,
+                                child: Stack(
+                                  clipBehavior: Clip.none,
+                                  children: <Widget>[
+                                    Positioned(
+                                      right: -2,
+                                      bottom: -2,
+                                      child: _UnreadChatBadge(
+                                        count: _unreadChats,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          const Expanded(child: SizedBox.shrink()),
+                        ],
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -528,6 +606,62 @@ class _SettingsEndDrawer extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Bottom-tab profile mark. Matches the other outline icons unless a photo exists.
+class _ProfileTabIcon extends StatelessWidget {
+  const _ProfileTabIcon({required this.photoUrl});
+
+  final String photoUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final ImageProvider<Object>? image = _profileImage(photoUrl);
+    if (image == null) {
+      return const Icon(Icons.person_outline);
+    }
+    return Image(
+      image: image,
+      width: 24,
+      height: 24,
+      fit: BoxFit.cover,
+      errorBuilder: (BuildContext context, Object error, StackTrace? stack) {
+        return const Icon(Icons.person_outline);
+      },
+      frameBuilder: (
+        BuildContext context,
+        Widget child,
+        int? frame,
+        bool wasSynchronouslyLoaded,
+      ) {
+        if (frame == null) {
+          return const SizedBox(
+            width: 24,
+            height: 24,
+            child: Icon(Icons.person_outline),
+          );
+        }
+        return ClipOval(
+          child: SizedBox(width: 24, height: 24, child: child),
+        );
+      },
+    );
+  }
+}
+
+ImageProvider<Object>? _profileImage(String photoUrl) {
+  final String url = photoUrl.trim();
+  if (url.isEmpty) {
+    return null;
+  }
+  if (url.startsWith('http')) {
+    return NetworkImage(url);
+  }
+  final File file = File(url);
+  if (!file.existsSync()) {
+    return null;
+  }
+  return FileImage(file);
 }
 
 /// Circular profile avatar (network or local file path).
@@ -939,9 +1073,13 @@ mixin _UtensilScrollLoading<T extends StatefulWidget> on State<T> {
 }
 
 class _RecipeOnlyMetaGrid extends StatefulWidget {
-  const _RecipeOnlyMetaGrid({required this.recipes});
+  const _RecipeOnlyMetaGrid({
+    required this.recipes,
+    this.showingSamples = false,
+  });
 
   final List<RecipeModel> recipes;
+  final bool showingSamples;
 
   @override
   State<_RecipeOnlyMetaGrid> createState() => _RecipeOnlyMetaGridState();
@@ -951,11 +1089,38 @@ class _RecipeOnlyMetaGridState extends State<_RecipeOnlyMetaGrid>
     with _UtensilScrollLoading<_RecipeOnlyMetaGrid> {
   final TextEditingController _search = TextEditingController();
   String _query = '';
+  List<UserModel> _cooks = const <UserModel>[];
+  int _cookSearchGen = 0;
 
   @override
   void dispose() {
     _search.dispose();
     super.dispose();
+  }
+
+  Future<void> _searchCooks(String raw) async {
+    final int generation = ++_cookSearchGen;
+    final String prefix =
+        raw.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '');
+    if (prefix.isEmpty) {
+      if (mounted) {
+        setState(() => _cooks = const <UserModel>[]);
+      }
+      return;
+    }
+    try {
+      final List<UserModel> cooks =
+          await UserService.instance.searchByUsernamePrefix(prefix);
+      if (!mounted || generation != _cookSearchGen) {
+        return;
+      }
+      setState(() => _cooks = cooks);
+    } catch (_) {
+      if (!mounted || generation != _cookSearchGen) {
+        return;
+      }
+      setState(() => _cooks = const <UserModel>[]);
+    }
   }
 
   List<RecipeModel> get _filtered {
@@ -967,7 +1132,6 @@ class _RecipeOnlyMetaGridState extends State<_RecipeOnlyMetaGrid>
       final String tags = r.hashtags.join(' ').toLowerCase();
       return r.title.toLowerCase().contains(q) ||
           r.username.toLowerCase().contains(q) ||
-          r.category.toLowerCase().contains(q) ||
           r.description.toLowerCase().contains(q) ||
           tags.contains(q);
     }).toList();
@@ -995,7 +1159,11 @@ class _RecipeOnlyMetaGridState extends State<_RecipeOnlyMetaGrid>
                       icon: const Icon(Icons.clear),
                       onPressed: () {
                         _search.clear();
-                        setState(() => _query = '');
+                        setState(() {
+                          _query = '';
+                          _cooks = const <UserModel>[];
+                        });
+                        _cookSearchGen++;
                       },
                     ),
               filled: true,
@@ -1006,9 +1174,20 @@ class _RecipeOnlyMetaGridState extends State<_RecipeOnlyMetaGrid>
                 borderSide: BorderSide.none,
               ),
             ),
-            onChanged: (String value) => setState(() => _query = value),
+            onChanged: (String value) {
+              setState(() => _query = value);
+              _searchCooks(value);
+            },
           ),
         ),
+        if (widget.showingSamples)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: Text(
+              'Sample recipes, until more cooks post.',
+              style: AppTextStyles.bodySmall,
+            ),
+          ),
         Expanded(
           child: CustomScrollView(
             controller: utensilScrollController,
@@ -1017,12 +1196,67 @@ class _RecipeOnlyMetaGridState extends State<_RecipeOnlyMetaGrid>
             ),
             slivers: <Widget>[
               utensilRefreshControl(),
-              if (recipes.isEmpty)
+              if (_query.trim().isNotEmpty && _cooks.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                    child: Text('Cooks', style: AppTextStyles.subtitle),
+                  ),
+                ),
+              if (_query.trim().isNotEmpty && _cooks.isNotEmpty)
+                SliverList(
+                  delegate: SliverChildBuilderDelegate(
+                    (BuildContext context, int index) {
+                      final UserModel cook = _cooks[index];
+                      final String handle = cook.username.trim().isEmpty
+                          ? 'cook'
+                          : cook.username.trim();
+                      return ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: AppColors.surfaceMuted,
+                          backgroundImage: cook.photoUrl.trim().isNotEmpty
+                              ? NetworkImage(cook.photoUrl)
+                              : null,
+                          child: cook.photoUrl.trim().isEmpty
+                              ? Text(
+                                  handle[0].toUpperCase(),
+                                  style: AppTextStyles.body,
+                                )
+                              : null,
+                        ),
+                        title: Text('@$handle', style: AppTextStyles.body),
+                        subtitle: cook.equippedTitle != null &&
+                                cook.equippedTitle!.trim().isNotEmpty
+                            ? Text(
+                                cook.equippedTitle!,
+                                style: AppTextStyles.bodySmall.copyWith(
+                                  color: AppColors.secondary,
+                                ),
+                              )
+                            : null,
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => CookProfileScreen(
+                                authorId: cook.uid,
+                                fallbackUsername: handle,
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                    childCount: _cooks.length,
+                  ),
+                ),
+              if (recipes.isEmpty && _cooks.isEmpty)
                 SliverFillRemaining(
                   hasScrollBody: false,
                   child: Center(
                     child: Text(
-                      'No recipes match “$_query”.',
+                      _query.trim().isEmpty
+                          ? 'No recipes yet.'
+                          : 'No recipes or cooks match “$_query”.',
                       style: AppTextStyles.bodySmall,
                       textAlign: TextAlign.center,
                     ),
@@ -1061,9 +1295,13 @@ class _RecipeOnlyMetaGridState extends State<_RecipeOnlyMetaGrid>
 }
 
 class _FriendsFeedView extends StatelessWidget {
-  const _FriendsFeedView({required this.recipes});
+  const _FriendsFeedView({
+    required this.recipes,
+    this.showingSamples = false,
+  });
 
   final List<RecipeModel> recipes;
+  final bool showingSamples;
 
   @override
   Widget build(BuildContext context) {
@@ -1079,7 +1317,20 @@ class _FriendsFeedView extends StatelessWidget {
         ),
       );
     }
-    return _RecipeOnlyMetaList(recipes: recipes);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (showingSamples)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Text(
+              'Sample recipes, until you follow cooks.',
+              style: AppTextStyles.bodySmall,
+            ),
+          ),
+        Expanded(child: _RecipeOnlyMetaList(recipes: recipes)),
+      ],
+    );
   }
 }
 
@@ -1174,6 +1425,37 @@ class _MyLogView extends StatelessWidget {
                 ),
         ),
       ],
+    );
+  }
+}
+
+/// Small red circle on the bottom-right corner of the messages icon.
+class _UnreadChatBadge extends StatelessWidget {
+  const _UnreadChatBadge({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final String label = count > 9 ? '9+' : '$count';
+    return Container(
+      width: 14,
+      height: 14,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(
+        color: Color(0xFFED4956),
+        shape: BoxShape.circle,
+      ),
+      child: Text(
+        label,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 8,
+          fontWeight: FontWeight.w700,
+          height: 1,
+        ),
+      ),
     );
   }
 }

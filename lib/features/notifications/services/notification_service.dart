@@ -22,10 +22,28 @@ class NotificationService {
         .limit(50)
         .snapshots()
         .map(
-          (QuerySnapshot<Map<String, dynamic>> snap) => snap.docs
-              .map(AppNotification.fromFirestore)
-              .toList(growable: false),
+          (QuerySnapshot<Map<String, dynamic>> snap) =>
+              _oneMessagePerPerson(
+            snap.docs.map(AppNotification.fromFirestore).toList(),
+          ),
         );
+  }
+
+  /// Newest message from each person stays. Older ones from that person drop.
+  List<AppNotification> _oneMessagePerPerson(List<AppNotification> list) {
+    final Set<String> seenActors = <String>{};
+    final List<AppNotification> kept = <AppNotification>[];
+    for (final AppNotification notification in list) {
+      if (notification.type == NotificationType.message) {
+        final String actor =
+            notification.actorId.isEmpty ? notification.id : notification.actorId;
+        if (!seenActors.add(actor)) {
+          continue;
+        }
+      }
+      kept.add(notification);
+    }
+    return kept;
   }
 
   Stream<int> watchUnreadCount(String uid) {
@@ -89,7 +107,7 @@ class NotificationService {
         actorUsername.trim().isEmpty ? 'someone' : actorUsername.trim();
     final String clip =
         preview.length > 80 ? '${preview.substring(0, 80)}…' : preview;
-    await _col(recipientUid).add(<String, dynamic>{
+    await _col(recipientUid).doc('message_$actorId').set(<String, dynamic>{
       'type': NotificationType.message.firestoreValue,
       'actorId': actorId,
       'actorUsername': handle,

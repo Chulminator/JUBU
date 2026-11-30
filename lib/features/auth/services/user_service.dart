@@ -110,7 +110,20 @@ class UserService {
   /// Removes profile + username claim. Does not delete Auth user.
   /// Username delete is best-effort so a missing `usernames` rule cannot
   /// block account deactivation.
+  ///
+  /// Also drops this uid from people they follow, so those follower counts
+  /// do not keep a deleted account.
   Future<void> deleteProfile(UserModel user) async {
+    for (final String uid in user.followingUids) {
+      if (uid.isEmpty || uid == user.uid) {
+        continue;
+      }
+      try {
+        await _userDoc(uid).update(<String, dynamic>{
+          'followerUids': FieldValue.arrayRemove(<String>[user.uid]),
+        });
+      } catch (_) {}
+    }
     final String? handle = normalizeUsername(user.username);
     await _userDoc(user.uid).delete();
     if (handle == null) {
@@ -173,6 +186,73 @@ class UserService {
 
       return me.copyWith(followingUids: myFollowing);
     });
+  }
+
+  /// Drops follow ids whose profile was deleted, and saves the shorter lists.
+  Future<UserModel> pruneMissingConnections(UserModel me) async {
+    if (me.uid.isEmpty) {
+      return me;
+    }
+    if (me.followingUids.isEmpty && me.followerUids.isEmpty) {
+      return me;
+    }
+    final List<UserModel> followers =
+        await fetchUsersByIds(me.followerUids);
+    final List<UserModel> following =
+        await fetchUsersByIds(me.followingUids);
+    final List<String> followerIds =
+        followers.map((UserModel user) => user.uid).toList();
+    final List<String> followingIds =
+        following.map((UserModel user) => user.uid).toList();
+    final bool sameFollowers =
+        _sameIdList(me.followerUids, followerIds);
+    final bool sameFollowing =
+        _sameIdList(me.followingUids, followingIds);
+    if (sameFollowers && sameFollowing) {
+      return me;
+    }
+    await _userDoc(me.uid).update(<String, dynamic>{
+      'followerUids': followerIds,
+      'followingUids': followingIds,
+    });
+    return me.copyWith(
+      followerUids: followerIds,
+      followingUids: followingIds,
+    );
+  }
+
+  bool _sameIdList(List<String> a, List<String> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Prefix match on `usernames` doc ids (lowercase handles).
+  Future<List<UserModel>> searchByUsernamePrefix(String raw) async {
+    final String prefix =
+        raw.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '');
+    if (prefix.isEmpty) {
+      return const <UserModel>[];
+    }
+    final QuerySnapshot<Map<String, dynamic>> snap = await _db
+        .collection('usernames')
+        .orderBy(FieldPath.documentId)
+        .startAt(<String>[prefix])
+        .endAt(<String>['$prefix\uf8ff'])
+        .limit(15)
+        .get();
+    final List<String> uids = snap.docs
+        .map((QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
+            doc.data()['uid'] as String? ?? '')
+        .where((String uid) => uid.isNotEmpty)
+        .toList();
+    return fetchUsersByIds(uids);
   }
 
   /// Loads profiles for [uids] (skips missing). Order matches [uids].

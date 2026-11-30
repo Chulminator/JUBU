@@ -85,8 +85,23 @@ class MessagesScreen extends StatelessWidget {
                 t.lastMessage,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppTextStyles.bodySmall,
+                style: AppTextStyles.bodySmall.copyWith(
+                  fontWeight: t.unread ? FontWeight.w700 : FontWeight.w400,
+                  color: t.unread
+                      ? AppColors.textPrimary
+                      : AppColors.textSecondary,
+                ),
               ),
+              trailing: t.unread
+                  ? Container(
+                      width: 10,
+                      height: 10,
+                      decoration: const BoxDecoration(
+                        color: AppColors.primary,
+                        shape: BoxShape.circle,
+                      ),
+                    )
+                  : null,
               onTap: () {
                 Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -127,6 +142,16 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   final ScrollController _scroll = ScrollController();
   bool _sending = false;
   String? _sendError;
+  String? _markedMessageId;
+
+  @override
+  void initState() {
+    super.initState();
+    final String? myUid = FirebaseAuth.instance.currentUser?.uid;
+    if (myUid != null) {
+      MessageService.instance.markRead(myUid: myUid, peerId: widget.peerId);
+    }
+  }
 
   @override
   void dispose() {
@@ -257,6 +282,12 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                     snapshot.data ?? const <ChatMessage>[];
                 if (messages.isNotEmpty) {
                   _scrollToEnd();
+                  final String lastId = messages.last.id;
+                  if (_markedMessageId != lastId) {
+                    _markedMessageId = lastId;
+                    MessageService.instance
+                        .markRead(myUid: myUid, peerId: widget.peerId);
+                  }
                 }
 
                 if (snapshot.connectionState == ConnectionState.waiting &&

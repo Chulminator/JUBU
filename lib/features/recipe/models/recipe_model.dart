@@ -77,7 +77,6 @@ class RecipeModel {
     required this.username,
     this.authorTitle,
     required this.imageUrl,
-    required this.category,
     required this.cookingTimeMinutes,
     required this.ingredients,
     required this.steps,
@@ -100,7 +99,6 @@ class RecipeModel {
   final String username;
   final String? authorTitle;
   final String imageUrl;
-  final String category;
   final int cookingTimeMinutes;
   final List<Ingredient> ingredients;
   final List<RecipeStep> steps;
@@ -148,7 +146,6 @@ class RecipeModel {
       'username': username,
       'authorTitle': authorTitle,
       'imageUrl': imageUrl,
-      'category': category,
       'cookingTimeMinutes': cookingTimeMinutes,
       'ingredients': ingredients.map((Ingredient e) => e.toMap()).toList(),
       'steps': steps.map((RecipeStep e) => e.toMap()).toList(),
@@ -176,7 +173,6 @@ class RecipeModel {
       username: data['username'] as String? ?? '',
       authorTitle: data['authorTitle'] as String?,
       imageUrl: data['imageUrl'] as String? ?? '',
-      category: data['category'] as String? ?? '',
       cookingTimeMinutes: (data['cookingTimeMinutes'] as num?)?.toInt() ?? 0,
       ingredients: _maps(data['ingredients'])
           .map(Ingredient.fromMap)

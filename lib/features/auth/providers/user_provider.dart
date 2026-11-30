@@ -70,6 +70,16 @@ class UserProvider extends ChangeNotifier {
       } else {
         _currentUser = existing;
         _profileMissing = false;
+        try {
+          final UserModel pruned =
+              await UserService.instance.pruneMissingConnections(existing);
+          if (generation == _generation) {
+            _currentUser = pruned;
+          }
+        } catch (_) {}
+      }
+      if (generation != _generation) {
+        return;
       }
       _readyUid = firebaseUser.uid;
     } catch (_) {

@@ -200,7 +200,7 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
           Text(recipe.title, style: AppTextStyles.title),
           const SizedBox(height: 6),
           Text(
-            '${recipe.cookingTimeMinutes} min · ${recipe.category}'
+            '${recipe.cookingTimeMinutes} min'
             '${recipe.remixCount > 0 ? ' · ${recipe.remixCount} versions' : ''}',
             style: AppTextStyles.bodySmall,
           ),
