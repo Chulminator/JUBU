@@ -78,7 +78,7 @@ class UserService {
           previousHandle.isNotEmpty &&
           previousHandle != handle;
       final DocumentReference<Map<String, dynamic>>? oldRef =
-          releaseOld ? _usernameDoc(previousHandle!) : null;
+          releaseOld ? _usernameDoc(previousHandle) : null;
 
       // All reads before any writes.
       final DocumentSnapshot<Map<String, dynamic>> claim =

@@ -93,9 +93,13 @@ class MessagesScreen extends StatelessWidget {
                 ),
               ),
               trailing: t.unread
-                  ? Badge(
-                      label: const Text('1'),
-                      backgroundColor: const Color(0xFFED4956),
+                  ? Container(
+                      width: 8,
+                      height: 8,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFED4956),
+                        shape: BoxShape.circle,
+                      ),
                     )
                   : null,
               onTap: () {
@@ -227,9 +231,6 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       );
     }
 
-    final String chatId =
-        MessageService.instance.chatIdFor(myUid, widget.peerId);
-
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -254,7 +255,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
             ),
           Expanded(
             child: StreamBuilder<List<ChatMessage>>(
-              stream: MessageService.instance.watchMessages(chatId),
+              stream: MessageService.instance.watchMessagesWithPeer(
+                myUid,
+                widget.peerId,
+              ),
               builder: (
                 BuildContext context,
                 AsyncSnapshot<List<ChatMessage>> snapshot,

@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../notifications/services/notification_service.dart';
 
@@ -109,8 +112,9 @@ class MessageService {
               ? ((data['peerNames'] as Map)[peerId]?.toString() ?? 'Cook')
               : 'Cook',
           lastMessage: data['lastMessage'] as String? ?? '',
-          updatedAt:
-              updated is Timestamp ? updated.toDate() : DateTime.now(),
+          updatedAt: updated is Timestamp
+              ? updated.toDate()
+              : DateTime.fromMillisecondsSinceEpoch(0),
           unread: unread,
         );
       }).toList();
@@ -118,8 +122,111 @@ class MessageService {
         (ChatThreadSummary a, ChatThreadSummary b) =>
             b.updatedAt.compareTo(a.updatedAt),
       );
-      return list;
+      return _oneThreadPerPerson(list);
     });
+  }
+
+  /// Same person can have more than one chat doc (older id order). Show one row.
+  List<ChatThreadSummary> _oneThreadPerPerson(List<ChatThreadSummary> newestFirst) {
+    final Map<String, ChatThreadSummary> byPeer = <String, ChatThreadSummary>{};
+    for (final ChatThreadSummary thread in newestFirst) {
+      final String key =
+          thread.peerId.isEmpty ? thread.chatId : thread.peerId;
+      final ChatThreadSummary? prev = byPeer[key];
+      if (prev == null) {
+        byPeer[key] = thread;
+        continue;
+      }
+      final String name = (prev.peerName.isEmpty || prev.peerName == 'Cook') &&
+              thread.peerName.isNotEmpty &&
+              thread.peerName != 'Cook'
+          ? thread.peerName
+          : prev.peerName;
+      if (name != prev.peerName || (thread.unread && !prev.unread)) {
+        byPeer[key] = ChatThreadSummary(
+          chatId: prev.chatId,
+          peerId: prev.peerId.isEmpty ? thread.peerId : prev.peerId,
+          peerName: name,
+          lastMessage: prev.lastMessage,
+          updatedAt: prev.updatedAt,
+          unread: prev.unread || thread.unread,
+        );
+      }
+    }
+    return byPeer.values.toList(growable: false);
+  }
+
+  /// Messages from every chat doc with this person, as one thread.
+  Stream<List<ChatMessage>> watchMessagesWithPeer(String myUid, String peerId) {
+    if (myUid.isEmpty || peerId.isEmpty) {
+      return Stream<List<ChatMessage>>.value(const <ChatMessage>[]);
+    }
+    return _chats.where('participantIds', arrayContains: myUid).snapshots().asyncExpand(
+      (QuerySnapshot<Map<String, dynamic>> snap) {
+        final List<String> ids = <String>[];
+        for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in snap.docs) {
+          final List<String> participants = _stringList(doc.data()['participantIds']);
+          if (participants.contains(peerId)) {
+            ids.add(doc.id);
+          }
+        }
+        if (ids.isEmpty) {
+          return Stream<List<ChatMessage>>.value(const <ChatMessage>[]);
+        }
+        return _mergeMessageStreams(ids);
+      },
+    );
+  }
+
+  Stream<List<ChatMessage>> _mergeMessageStreams(List<String> chatIds) {
+    final StreamController<List<ChatMessage>> controller =
+        StreamController<List<ChatMessage>>();
+    final Map<String, List<ChatMessage>> byChat = <String, List<ChatMessage>>{};
+    final List<StreamSubscription<List<ChatMessage>>> subs =
+        <StreamSubscription<List<ChatMessage>>>[];
+
+    void emit() {
+      if (controller.isClosed) {
+        return;
+      }
+      final Map<String, ChatMessage> unique = <String, ChatMessage>{};
+      for (final List<ChatMessage> list in byChat.values) {
+        for (final ChatMessage message in list) {
+          unique[message.id] = message;
+        }
+      }
+      final List<ChatMessage> all = unique.values.toList()
+        ..sort((ChatMessage a, ChatMessage b) {
+          final int byTime = a.createdAt.compareTo(b.createdAt);
+          if (byTime != 0) {
+            return byTime;
+          }
+          return a.id.compareTo(b.id);
+        });
+      controller.add(all);
+    }
+
+    controller.onCancel = () async {
+      for (final StreamSubscription<List<ChatMessage>> sub in subs) {
+        await sub.cancel();
+      }
+    };
+
+    for (final String id in chatIds) {
+      subs.add(
+        watchMessages(id).listen(
+          (List<ChatMessage> list) {
+            byChat[id] = list;
+            emit();
+          },
+          onError: (Object _) {
+            byChat[id] = const <ChatMessage>[];
+            emit();
+          },
+        ),
+      );
+    }
+    return controller.stream;
   }
 
   List<String> _stringList(Object? raw) {
@@ -149,10 +256,27 @@ class MessageService {
       return;
     }
     try {
-      await _chats.doc(chatIdFor(myUid, peerId)).update(<String, dynamic>{
-        'unreadBy': FieldValue.arrayRemove(<String>[myUid]),
-        'seenBy': FieldValue.arrayUnion(<String>[myUid]),
-      });
+      final QuerySnapshot<Map<String, dynamic>> snap = await _chats
+          .where('participantIds', arrayContains: myUid)
+          .get();
+      final WriteBatch batch = _db.batch();
+      var updates = 0;
+      for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in snap.docs) {
+        final List<String> participants =
+            _stringList(doc.data()['participantIds']);
+        if (!participants.contains(peerId)) {
+          continue;
+        }
+        batch.update(doc.reference, <String, dynamic>{
+          'unreadBy': FieldValue.arrayRemove(<String>[myUid]),
+          'seenBy': FieldValue.arrayUnion(<String>[myUid]),
+        });
+        updates++;
+      }
+      if (updates == 0) {
+        return;
+      }
+      await batch.commit();
     } catch (_) {}
   }
 
@@ -172,7 +296,7 @@ class MessageService {
     final DocumentReference<Map<String, dynamic>> chatRef = _chats.doc(chatId);
     final Timestamp now = Timestamp.now();
 
-    await chatRef.set(
+    final Future<void> savedChat = chatRef.set(
       <String, dynamic>{
         'participantIds': <String>[myUid, peerId]..sort(),
         'peerNames': <String, String>{
@@ -187,20 +311,23 @@ class MessageService {
       },
       SetOptions(merge: true),
     );
+    final Future<void> savedBell = NotificationService.instance
+        .createMessage(
+          recipientUid: peerId,
+          actorId: myUid,
+          actorUsername: myName,
+          preview: clean,
+        )
+        .catchError((Object e) {
+          debugPrint('createMessage failed: $e');
+        });
 
+    await savedChat;
     await chatRef.collection('messages').add(<String, dynamic>{
       'senderId': myUid,
       'text': clean,
       'createdAt': now,
     });
-
-    try {
-      await NotificationService.instance.createMessage(
-        recipientUid: peerId,
-        actorId: myUid,
-        actorUsername: myName,
-        preview: clean,
-      );
-    } catch (_) {}
+    await savedBell;
   }
 }

@@ -4,8 +4,8 @@ import '../models/app_notification.dart';
 
 /// Firestore `users/{uid}/notifications/{id}`.
 ///
-/// Message + follow events upsert fixed digests so the inbox shows one row
-/// each ("Unread messages" / "New followers") instead of stacking forever.
+/// Follows and messages are one row per person. A later event from that
+/// person rewrites the same row so the bell text and time move.
 class NotificationService {
   NotificationService._();
 
@@ -25,9 +25,9 @@ class NotificationService {
         .limit(50)
         .snapshots()
         .map(
-          (QuerySnapshot<Map<String, dynamic>> snap) => snap.docs
-              .map(AppNotification.fromFirestore)
-              .toList(growable: false),
+          (QuerySnapshot<Map<String, dynamic>> snap) => _collapseInbox(
+            snap.docs.map(AppNotification.fromFirestore).toList(),
+          ),
         );
   }
 
@@ -57,7 +57,7 @@ class NotificationService {
     await batch.commit();
   }
 
-  /// One inbox row for all new followers until the user marks it read.
+  /// One bell row per follower. Rewritten in place so the same person does not stack.
   Future<void> createFollow({
     required String recipientUid,
     required String actorId,
@@ -68,18 +68,26 @@ class NotificationService {
     }
     final String handle =
         actorUsername.trim().isEmpty ? 'someone' : actorUsername.trim();
-    await _upsertDigest(
+    await _writeOwn(
       recipientUid: recipientUid,
-      docId: NotificationServiceIds.digestFollows,
-      type: NotificationType.follow,
-      actorId: actorId,
-      handle: handle,
-      title: 'New followers',
-      bodyFor: _followDigestBody,
+      docId: 'follow_$actorId',
+      data: <String, dynamic>{
+        'type': NotificationType.follow.firestoreValue,
+        'actorId': actorId,
+        'actorUsername': handle,
+        'actorIds': <String>[actorId],
+        'actorUsernames': <String>[handle],
+        'count': 1,
+        'title': 'New follower',
+        'body': '@$handle started following you',
+        'read': false,
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
     );
   }
 
-  /// One inbox row for all unread chats until the user marks it read.
+  /// One bell row per sender. A later message from that person refreshes the same row.
   Future<void> createMessage({
     required String recipientUid,
     required String actorId,
@@ -91,102 +99,67 @@ class NotificationService {
     }
     final String handle =
         actorUsername.trim().isEmpty ? 'someone' : actorUsername.trim();
-    await _upsertDigest(
+    final String snippet = _snippet(preview);
+    await _writeOwn(
       recipientUid: recipientUid,
-      docId: NotificationServiceIds.digestMessages,
-      type: NotificationType.message,
-      actorId: actorId,
-      handle: handle,
-      title: 'Unread messages',
-      bodyFor: _messageDigestBody,
+      docId: 'message_$actorId',
+      data: <String, dynamic>{
+        'type': NotificationType.message.firestoreValue,
+        'actorId': actorId,
+        'actorUsername': handle,
+        'actorIds': <String>[actorId],
+        'actorUsernames': <String>[handle],
+        'count': 1,
+        'title': 'New message',
+        'body': snippet.isEmpty
+            ? '@$handle sent you a message'
+            : '@$handle: $snippet',
+        'read': false,
+        'chatPeerId': actorId,
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
     );
   }
 
-  Future<void> _upsertDigest({
+  /// Writes the actor's own notification. No read: only the recipient can read these docs.
+  Future<void> _writeOwn({
     required String recipientUid,
     required String docId,
-    required NotificationType type,
-    required String actorId,
-    required String handle,
-    required String title,
-    required String Function(List<String> handles) bodyFor,
-  }) async {
-    final DocumentReference<Map<String, dynamic>> ref =
-        _col(recipientUid).doc(docId);
-
-    await _db.runTransaction((Transaction tx) async {
-      final DocumentSnapshot<Map<String, dynamic>> snap = await tx.get(ref);
-      final Map<String, dynamic>? prev = snap.data();
-
-      List<String> ids = <String>[];
-      List<String> names = <String>[];
-      final bool wasUnread = prev != null && prev['read'] != true;
-
-      if (wasUnread) {
-        ids = (prev['actorIds'] as List<dynamic>?)
-                ?.map((dynamic e) => e.toString())
-                .toList() ??
-            <String>[];
-        names = (prev['actorUsernames'] as List<dynamic>?)
-                ?.map((dynamic e) => e.toString())
-                .toList() ??
-            <String>[];
-      }
-
-      final int existing = ids.indexOf(actorId);
-      if (existing >= 0) {
-        if (existing < names.length) {
-          names[existing] = handle;
-        }
-      } else {
-        ids.add(actorId);
-        names.add(handle);
-      }
-
-      final Object? previousCreated = prev?['createdAt'];
-
-      tx.set(ref, <String, dynamic>{
-        'type': type.firestoreValue,
-        'actorId': actorId,
-        'actorUsername': handle,
-        'actorIds': ids,
-        'actorUsernames': names,
-        'count': ids.length,
-        'title': title,
-        'body': bodyFor(names),
-        'read': false,
-        if (type == NotificationType.message && ids.length == 1)
-          'chatPeerId': actorId,
-        'createdAt': previousCreated ?? FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-    });
+    required Map<String, dynamic> data,
+  }) {
+    return _col(recipientUid).doc(docId).set(data, SetOptions(merge: true));
   }
 
-  static String _messageDigestBody(List<String> handles) {
-    if (handles.isEmpty) {
-      return 'You have unread messages';
+  static String _snippet(String raw) {
+    final String text = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (text.length <= 80) {
+      return text;
     }
-    if (handles.length == 1) {
-      return '@${handles.first} sent you a message';
-    }
-    if (handles.length == 2) {
-      return '@${handles[0]} and @${handles[1]} messaged you';
-    }
-    return '@${handles.first} and ${handles.length - 1} others messaged you';
+    return '${text.substring(0, 77)}...';
   }
 
-  static String _followDigestBody(List<String> handles) {
-    if (handles.isEmpty) {
-      return 'You have new followers';
+  /// One row per person for follows and messages. Pending ratings stay as they are.
+  List<AppNotification> _collapseInbox(List<AppNotification> raw) {
+    final Map<String, AppNotification> newest = <String, AppNotification>{};
+    for (final AppNotification n in raw) {
+      final bool group = n.type == NotificationType.message ||
+          n.type == NotificationType.follow;
+      final String actor = n.actorId.trim();
+      final String key = group && actor.isNotEmpty
+          ? '${n.type.firestoreValue}_$actor'
+          : n.id;
+      final AppNotification? prev = newest[key];
+      if (prev == null || n.createdAt.isAfter(prev.createdAt)) {
+        newest[key] = n;
+      }
     }
-    if (handles.length == 1) {
-      return '@${handles.first} started following you';
-    }
-    if (handles.length == 2) {
-      return '@${handles[0]} and @${handles[1]} started following you';
-    }
-    return '@${handles.first} and ${handles.length - 1} others started following you';
+    final List<AppNotification> list = newest.values.toList()
+      ..sort(
+        (AppNotification a, AppNotification b) =>
+            b.createdAt.compareTo(a.createdAt),
+      );
+    return list;
   }
 
   Future<void> createPendingRating({

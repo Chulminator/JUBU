@@ -84,7 +84,9 @@ class AppNotification {
       title: data['title'] as String? ?? '',
       body: data['body'] as String? ?? '',
       read: data['read'] as bool? ?? false,
-      createdAt: created is Timestamp ? created.toDate() : DateTime.now(),
+      createdAt: created is Timestamp
+          ? created.toDate()
+          : DateTime.fromMillisecondsSinceEpoch(0),
       recipeId: data['recipeId'] as String?,
       chatPeerId: data['chatPeerId'] as String?,
       actorIds: (data['actorIds'] as List<dynamic>?)

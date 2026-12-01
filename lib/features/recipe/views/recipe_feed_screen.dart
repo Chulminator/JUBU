@@ -21,6 +21,7 @@ import '../../notifications/services/notification_service.dart';
 import '../../notifications/views/notifications_screen.dart';
 import '../models/recipe_model.dart';
 import '../services/mock_recipe_service.dart';
+import '../services/recipe_recommend.dart';
 import '../services/recipe_service.dart';
 import '../services/storage_service.dart';
 import 'create_recipe_screen.dart';
@@ -152,26 +153,24 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final List<String> following =
-        context.watch<UserProvider>().currentUser.followingUids;
-    final String myUid =
-        context.watch<UserProvider>().currentUser.uid;
+    final user = context.watch<UserProvider>().currentUser;
+    final String myUid = user.uid;
     final List<RecipeModel> recipes =
         _useMock ? MockRecipeService.getRecipes() : _recipes;
     // Explore = discovery of others (search included via same list).
     final List<RecipeModel> exploreRecipes = recipes
         .where((RecipeModel r) => myUid.isEmpty || r.authorId != myUid)
         .toList(growable: false);
-    final List<RecipeModel> friendsRecipes = recipes
-        .where((RecipeModel r) => following.contains(r.authorId))
-        .toList(growable: false);
     final List<RecipeModel> sampleRecipes = MockRecipeService.getRecipes()
         .where(
           (RecipeModel r) => r.authorId != MockRecipeService.currentUserId,
         )
         .toList(growable: false);
-    final bool showSampleFriends = friendsRecipes.isEmpty;
     final bool showSampleExplore = exploreRecipes.isEmpty;
+    final List<RecipeModel> homeRecipes = recommendRecipes(
+      recipes: showSampleExplore ? sampleRecipes : exploreRecipes,
+      preferredCuisines: user.preferredCuisines,
+    );
     final List<RecipeModel> myRecipes =
         _useMock ? MockRecipeService.getMyRecipes() : _myRecipes;
     final photoUrl =
@@ -234,8 +233,8 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
             TabBarView(
               children: <Widget>[
                 _FriendsFeedView(
-                  recipes: showSampleFriends ? sampleRecipes : friendsRecipes,
-                  showingSamples: showSampleFriends,
+                  recipes: homeRecipes,
+                  showingSamples: showSampleExplore && homeRecipes.isNotEmpty,
                 ),
                 _RecipeOnlyMetaGrid(
                   recipes: showSampleExplore ? sampleRecipes : exploreRecipes,
@@ -600,6 +599,9 @@ class _SettingsEndDrawer extends StatelessWidget {
                   try {
                     await auth.signOut();
                   } catch (_) {}
+                  if (!context.mounted) {
+                    return;
+                  }
                   final String detail = e is FirebaseAuthException
                       ? (e.message ?? e.code)
                       : e.toString();
@@ -1331,7 +1333,7 @@ class _FriendsFeedView extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Text(
-            'Follow cooks from a recipe detail page.\nTheir posts show up here.',
+            'No recipes to recommend yet.',
             textAlign: TextAlign.center,
             style: AppTextStyles.bodySmall,
           ),
@@ -1345,7 +1347,7 @@ class _FriendsFeedView extends StatelessWidget {
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: Text(
-              'Sample recipes, until you follow cooks.',
+              'Sample recipes, until more cooks post.',
               style: AppTextStyles.bodySmall,
             ),
           ),
