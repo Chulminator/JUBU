@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../models/dietary_flags.dart';
 import '../models/recipe_model.dart';
 import 'mock_recipe_service.dart';
 
@@ -108,41 +109,110 @@ class RecipeService {
     return list;
   }
 
-  /// Uploads Mock samples once with **fixed** doc ids so re-runs never
-  /// duplicate. Sample authors stay as other people.
-  Future<void> seedInitialDataIfEmpty() async {
+  RecipeModel _seedModel(RecipeModel recipe) {
+    final String authorId =
+        recipe.authorId == MockRecipeService.currentUserId
+            ? 'seed_user_chulmin'
+            : recipe.authorId;
+    return RecipeModel(
+      id: 'seed_${recipe.id}',
+      title: recipe.title,
+      description: recipe.description,
+      authorId: authorId,
+      username: recipe.username,
+      authorTitle: recipe.authorTitle,
+      imageUrl: recipe.imageUrl,
+      prepTimeMinutes: recipe.prepTimeMinutes,
+      cookTimeMinutes: recipe.cookTimeMinutes,
+      cookingTimeMinutes: recipe.cookingTimeMinutes,
+      difficulty: recipe.difficulty,
+      dietaryFlags: recipe.dietaryFlags,
+      systemTags: recipe.dietaryFlags.toSystemTags(),
+      ingredients: recipe.ingredients,
+      steps: recipe.steps,
+      satisfactionScore: recipe.satisfactionScore,
+      hashtags: recipe.hashtags,
+      cookNote: recipe.cookNote,
+      ratingComment: recipe.ratingComment,
+      parentRecipeId: recipe.parentRecipeId,
+      remixCount: recipe.remixCount,
+      servings: recipe.servings,
+      createdAt: recipe.createdAt,
+    );
+  }
+
+  /// Local seed catalog with Firestore `seed_*` ids (for upsert + UI fallback).
+  List<RecipeModel> localSeedCatalog() {
+    return MockRecipeService.getRecipes()
+        .map(_seedModel)
+        .toList(growable: false);
+  }
+
+  /// If remote is missing seed posts, append local catalog copies so Explore
+  /// is not stuck on the old 6-sample set while uploads finish.
+  List<RecipeModel> mergeWithLocalSeeds(List<RecipeModel> remote) {
+    final Set<String> ids = remote.map((RecipeModel r) => r.id).toSet();
+    final List<RecipeModel> extras = localSeedCatalog()
+        .where((RecipeModel r) => !ids.contains(r.id))
+        .toList(growable: false);
+    if (extras.isEmpty) {
+      return remote;
+    }
+    return <RecipeModel>[...remote, ...extras];
+  }
+
+  /// Upserts all mock `seed_*` docs in batches. Safe to call every launch.
+  Future<int> seedInitialDataIfEmpty() async {
+    final List<RecipeModel> catalog = localSeedCatalog();
+    int written = 0;
+    const int chunk = 400;
+    for (int i = 0; i < catalog.length; i += chunk) {
+      final int end =
+          i + chunk > catalog.length ? catalog.length : i + chunk;
+      final WriteBatch batch = _db.batch();
+      for (int j = i; j < end; j++) {
+        final RecipeModel model = catalog[j];
+        batch.set(
+          _recipes.doc(model.id),
+          model.toFirestore(),
+          SetOptions(merge: true),
+        );
+        written++;
+      }
+      await batch.commit();
+    }
+    return written;
+  }
+
+  /// Backfills prep/cook/difficulty/dietary on existing seed_* docs (dummy data).
+  Future<void> patchSeedMetadata() async {
     for (final RecipeModel recipe in MockRecipeService.getRecipes()) {
       final String docId = 'seed_${recipe.id}';
       final DocumentReference<Map<String, dynamic>> ref = _recipes.doc(docId);
       final DocumentSnapshot<Map<String, dynamic>> snap = await ref.get();
-      if (snap.exists) {
+      if (!snap.exists) {
+        await ref.set(_seedModel(recipe).toFirestore());
         continue;
       }
-      final String authorId =
-          recipe.authorId == MockRecipeService.currentUserId
-              ? 'seed_user_chulmin'
-              : recipe.authorId;
-      final RecipeModel seeded = RecipeModel(
-        id: docId,
-        title: recipe.title,
-        description: recipe.description,
-        authorId: authorId,
-        username: recipe.username,
-        authorTitle: recipe.authorTitle,
-        imageUrl: recipe.imageUrl,
-        cookingTimeMinutes: recipe.cookingTimeMinutes,
-        ingredients: recipe.ingredients,
-        steps: recipe.steps,
-        satisfactionScore: recipe.satisfactionScore,
-        hashtags: recipe.hashtags,
-        cookNote: recipe.cookNote,
-        ratingComment: recipe.ratingComment,
-        parentRecipeId: recipe.parentRecipeId,
-        remixCount: recipe.remixCount,
-        servings: recipe.servings,
-        createdAt: recipe.createdAt,
-      );
-      await ref.set(seeded.toFirestore());
+      final Map<String, dynamic> data = snap.data() ?? <String, dynamic>{};
+      final Map<String, dynamic> patch = <String, dynamic>{
+        'prepTimeMinutes': recipe.prepTimeMinutes,
+        'cookTimeMinutes': recipe.cookTimeMinutes,
+        'cookingTimeMinutes': recipe.cookingTimeMinutes,
+        'difficulty': recipe.difficulty.firestoreValue,
+        'dietaryFlags': recipe.dietaryFlags.toMap(),
+        'systemTags': recipe.dietaryFlags.toSystemTags(),
+      };
+      final bool needsPatch = data['difficulty'] == null ||
+          data['prepTimeMinutes'] == null ||
+          data['cookTimeMinutes'] == null ||
+          data['dietaryFlags'] == null ||
+          data['prepTimeMinutes'] != recipe.prepTimeMinutes ||
+          data['cookTimeMinutes'] != recipe.cookTimeMinutes ||
+          data['difficulty'] != recipe.difficulty.firestoreValue;
+      if (needsPatch) {
+        await ref.update(patch);
+      }
     }
   }
 

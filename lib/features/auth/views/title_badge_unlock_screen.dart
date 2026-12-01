@@ -61,7 +61,7 @@ class TitleBadgeUnlockScreen extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(
-                'Equip it anytime in Settings → Title badge.',
+                'Equip it anytime from Settings → Title badge.',
                 textAlign: TextAlign.center,
                 style: AppTextStyles.bodySmall,
               ),

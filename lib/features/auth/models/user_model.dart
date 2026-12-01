@@ -11,6 +11,7 @@ class UserModel {
     this.titleBadges = const <String>[],
     this.followingUids = const <String>[],
     this.followerUids = const <String>[],
+    this.blockedUids = const <String>[],
     this.pendingRatingIds = const <String>[],
     this.cookCount = 0,
     this.fcmToken = '',
@@ -42,6 +43,9 @@ class UserModel {
   /// People who follow this user.
   final List<String> followerUids;
 
+  /// Cooks this user has blocked (hidden from feeds).
+  final List<String> blockedUids;
+
   /// Recipe ids waiting for a post-cook rating (persisted on the account).
   final List<String> pendingRatingIds;
 
@@ -57,6 +61,9 @@ class UserModel {
   /// Opt-in: lock-screen push for new followers (default off).
   final bool pushFollows;
 
+  /// Single Settings toggle drives both message + follow pushes together.
+  bool get pushAlertsEnabled => pushMessages || pushFollows;
+
   Map<String, dynamic> toFirestore() {
     return <String, dynamic>{
       'username': username,
@@ -68,6 +75,7 @@ class UserModel {
       'titleBadges': titleBadges,
       'followingUids': followingUids,
       'followerUids': followerUids,
+      'blockedUids': blockedUids,
       'pendingRatingIds': pendingRatingIds,
       'cookCount': cookCount,
       'fcmToken': fcmToken,
@@ -100,6 +108,10 @@ class UserModel {
               ?.map((dynamic e) => e.toString())
               .toList() ??
           const <String>[],
+      blockedUids: (data['blockedUids'] as List<dynamic>?)
+              ?.map((dynamic e) => e.toString())
+              .toList() ??
+          const <String>[],
       pendingRatingIds: (data['pendingRatingIds'] as List<dynamic>?)
               ?.map((dynamic e) => e.toString())
               .toList() ??
@@ -123,6 +135,7 @@ class UserModel {
     List<String>? titleBadges,
     List<String>? followingUids,
     List<String>? followerUids,
+    List<String>? blockedUids,
     List<String>? pendingRatingIds,
     int? cookCount,
     String? fcmToken,
@@ -142,6 +155,7 @@ class UserModel {
       titleBadges: titleBadges ?? this.titleBadges,
       followingUids: followingUids ?? this.followingUids,
       followerUids: followerUids ?? this.followerUids,
+      blockedUids: blockedUids ?? this.blockedUids,
       pendingRatingIds: pendingRatingIds ?? this.pendingRatingIds,
       cookCount: cookCount ?? this.cookCount,
       fcmToken: fcmToken ?? this.fcmToken,

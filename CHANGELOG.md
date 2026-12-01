@@ -11,6 +11,153 @@ JUBU 작업 이력입니다. **최신 항목이 위에** 오도록 적습니다.
 
 ---
 
+## [2026-12-01 18:30] [fix] Home badge placement, Explore bold meta, seed upsert
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/recipe/services/mock_recipe_service.dart`
+  - `lib/features/recipe/services/recipe_service.dart`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 홈: 칭호를 별점 옆 → **@username 옆**.
+  - Explore 그리드 메타 볼드.
+  - 시드: 배치 upsert + 로컬 카탈로그 merge (6장만 보이던 문제 대응).
+
+## [2026-12-01 18:25] [step] Explore infinite scroll + grid meta
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/recipe/services/recipe_service.dart`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - Explore/홈: 9개씩 인스타형 무한 스크롤 + 화면이 짧으면 자동 추가 로드.
+  - Explore 셀: 사진 아래 `총시간 · 난이도` 한 줄.
+  - 시드 ensure가 누락 `seed_*`를 다시 채우도록 정리.
+
+## [2026-12-01 18:20] [step] Fork label, drop difficulty filter, ~30 seeds
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/views/recipe_detail_screen.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/recipe/services/mock_recipe_service.dart`
+  - `PROJECT_MANUAL.md` / `사용설명서.md` / `CHANGELOG.md`
+- **핵심 변경**
+  - CTA: Cook your version → **Fork this recipe**.
+  - Explore 필터에서 난이도 칩 제거 (시간·dietary 유지).
+  - Mock/시드 레시피 약 **30개** (벌크 더미 + 기존 핸드크래프트).
+
+## [2026-12-01 18:15] [step] Random mix, filters, pagination, seed dummies
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/services/recipe_recommend.dart`
+  - `lib/features/recipe/services/mock_recipe_service.dart`
+  - `lib/features/recipe/services/recipe_service.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/recipe/views/cook_profile_screen.dart`
+  - `lib/features/moderation/views/report_sheet.dart`
+  - `lib/features/auth/views/legal_screen.dart`
+  - `PROJECT_MANUAL.md` / `CHANGELOG.md`
+- **핵심 변경**
+  - 홈 믹스: 고정 3/3 제거 → 카드마다 랜덤 선택.
+  - 시드 더미 추가(easy/hard/시간 다양) + `patchSeedMetadata`.
+  - Block 복구: Settings·프로필 Unblock. Report는 앱에서 철회 불가 명시.
+  - Explore: 난이도·총시간 필터. 홈/Explore 12개씩 페이지네이션.
+
+## [2026-12-01 18:05] [step] Block/Report, friends mix, Privacy & Terms
+
+- **생성/수정된 파일**
+  - `lib/features/moderation/**`
+  - `lib/features/auth/models/user_model.dart`
+  - `lib/features/auth/providers/user_provider.dart`
+  - `lib/features/auth/views/legal_screen.dart`
+  - `lib/features/recipe/services/recipe_recommend.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/recipe/views/recipe_detail_screen.dart`
+  - `lib/features/recipe/views/cook_profile_screen.dart`
+  - `firestore.rules`
+  - `PROJECT_SPEC.md` / `PROJECT_MANUAL.md` / `CHANGELOG.md`
+- **핵심 변경**
+  - Block (`blockedUids`) + Report (`reports`) + Settings 차단 목록.
+  - 홈: 팔로잉/추천 ~3씩 믹스 + 셔플 (당겨서 새로고침 시 재섞기).
+  - Privacy & Terms 화면 (dietary 면책 연결).
+  - §7 추천 알고리즘 본체는 보류.
+
+## [2026-12-01 17:55] [docs] SPEC future recommend + backlog
+
+- **생성/수정된 파일**
+  - `PROJECT_SPEC.md`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - SPEC §7: 홈 추천·Explore 키워드 추천 **반드시 나중에 구현** 명시.
+  - SPEC §8 + MANUAL 체크리스트: 다음 백로그 (Block/Report, Friends 정책, Legal 등).
+
+## [2026-12-01 17:50] [step] Title badge wheel picker
+
+- **생성/수정된 파일**
+  - `lib/features/auth/views/title_badge_screen.dart`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - Title badge 선택: `CupertinoPicker` 휠 + 미리보기 + Equip.
+
+## [2026-12-01 17:45] [step] Pregnancy label, push copy, title badge screen
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/models/dietary_flags.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/auth/views/title_badge_screen.dart`
+  - `lib/features/auth/views/title_badge_unlock_screen.dart`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - Pregnancy 라벨 뒤 `*` 제거 (면책은 Learn more / detail 문구로).
+  - Push subtitle에서 `(off by default)` 삭제.
+  - Title badge: drawer 전체 나열 → 한 줄 + `TitleBadgeScreen`에서 장착.
+
+## [2026-12-01 17:20] [step] Unified push toggle, dietary guide placement, suggestion hook
+
+- **생성/수정된 파일**
+  - `lib/features/auth/models/user_model.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/recipe/models/dietary_flags.dart`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - Settings 푸시: messages/follows → **Push notifications** 하나 (둘 다 동시 ON/OFF).
+  - Dietary 가이드를 Settings drawer에서 제거 → Explore/상세 Learn more만.
+  - Explore 칩을 `ExploreDietarySuggestions.forUser`로 분리 (이후 취향 개인화 자리).
+
+## [2026-12-01 14:40] [step] Dietary search filters + legal guide
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/models/dietary_flags.dart`
+  - `lib/features/recipe/views/dietary_guide_screen.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/recipe/views/recipe_detail_screen.dart`
+  - `lib/features/recipe/views/create_recipe_screen.dart`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - Explore: dietary 필터 칩(AND) + 텍스트 검색에 태그 동의어 연동.
+  - Settings / Learn more → 태그 의미 설명 + 강한 면책(알레르기·의료·임신 비보장).
+  - 작성·상세·Explore에 공통 disclaimer 문구.
+
+## [2026-12-01 14:35] [step] Prep/cook time, difficulty, dietary flags
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/models/dietary_flags.dart`
+  - `lib/features/recipe/models/recipe_model.dart`
+  - `lib/features/recipe/views/create_recipe_screen.dart`
+  - `lib/features/recipe/views/recipe_detail_screen.dart`
+  - `lib/features/recipe/services/mock_recipe_service.dart`
+  - `lib/features/recipe/services/recipe_service.dart`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - `prepTimeMinutes` / `cookTimeMinutes` / `difficulty` (easy·medium·hard).
+  - `dietaryFlags` + 숨은 `systemTags` — 재료 키워드로 자동 감지 (추정, 의료 보장 아님).
+  - 작성·상세 화면에 표시.
+
 ## [2026-11-30 14:45] [step] Digest notifications (bundle messages & follows)
 
 - **생성/수정된 파일**

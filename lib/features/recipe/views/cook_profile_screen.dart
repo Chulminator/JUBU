@@ -8,6 +8,7 @@ import '../../auth/providers/user_provider.dart';
 import '../../auth/services/user_service.dart';
 import '../../auth/views/title_badge_unlock_screen.dart';
 import '../../messages/views/messages_screen.dart';
+import '../../moderation/views/moderation_actions.dart';
 import '../models/recipe_model.dart';
 import '../services/recipe_service.dart';
 import 'follow_list_screen.dart';
@@ -84,6 +85,25 @@ class _CookProfileScreenState extends State<CookProfileScreen> {
         backgroundColor: AppColors.primary,
         foregroundColor: AppColors.onPrimary,
         title: Text('@$_displayName'),
+        actions: <Widget>[
+          if (!isMe)
+            IconButton(
+              tooltip: 'Report or block',
+              icon: const Icon(Icons.more_vert),
+              onPressed: () {
+                showModerationMenu(
+                  context,
+                  targetUid: widget.authorId,
+                  handle: _displayName,
+                  onBlocked: () {
+                    if (mounted) {
+                      Navigator.of(context).pop();
+                    }
+                  },
+                );
+              },
+            ),
+        ],
       ),
       body: _loading
           ? const Center(
@@ -147,68 +167,105 @@ class _CookProfileScreenState extends State<CookProfileScreen> {
                   ),
                   if (!isMe) ...<Widget>[
                     const SizedBox(height: 16),
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () async {
-                              final bool had = me.currentUser.titleBadges
-                                  .contains('Fusion Alchemist');
-                              final bool saved =
-                                  await me.toggleFollow(widget.authorId);
-                              if (!context.mounted) {
-                                return;
-                              }
-                              if (!saved) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Could not update follow.'),
-                                  ),
-                                );
-                                return;
-                              }
-                              await _load();
-                              if (!context.mounted) {
-                                return;
-                              }
-                              if (!had &&
-                                  me.currentUser.titleBadges
-                                      .contains('Fusion Alchemist')) {
-                                await Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) =>
-                                        const TitleBadgeUnlockScreen(
-                                      badgeName: 'Fusion Alchemist',
-                                    ),
-                                  ),
-                                );
-                              }
-                            },
-                            child: Text(following ? 'Following' : 'Follow'),
+                    if (me.isBlocked(widget.authorId))
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          Text(
+                            'You blocked this cook. Unblock to see their posts '
+                            'in your feeds again.',
+                            style: AppTextStyles.bodySmall,
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: ElevatedButton(
-                            onPressed: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => ChatThreadScreen(
-                                    peerName: _displayName,
-                                    peerId: widget.authorId,
+                          const SizedBox(height: 10),
+                          OutlinedButton(
+                            onPressed: () async {
+                              final bool ok =
+                                  await me.unblockUser(widget.authorId);
+                              if (!context.mounted) {
+                                return;
+                              }
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    ok
+                                        ? 'Unblocked @$_displayName'
+                                        : 'Could not unblock.',
                                   ),
                                 ),
                               );
+                              if (ok) {
+                                setState(() {});
+                              }
                             },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.primary,
-                              foregroundColor: AppColors.onPrimary,
-                            ),
-                            child: const Text('Message'),
+                            child: const Text('Unblock'),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      )
+                    else
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () async {
+                                final bool had = me.currentUser.titleBadges
+                                    .contains('Fusion Alchemist');
+                                final bool saved =
+                                    await me.toggleFollow(widget.authorId);
+                                if (!context.mounted) {
+                                  return;
+                                }
+                                if (!saved) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content:
+                                          Text('Could not update follow.'),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                await _load();
+                                if (!context.mounted) {
+                                  return;
+                                }
+                                if (!had &&
+                                    me.currentUser.titleBadges
+                                        .contains('Fusion Alchemist')) {
+                                  await Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) =>
+                                          const TitleBadgeUnlockScreen(
+                                        badgeName: 'Fusion Alchemist',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                              child:
+                                  Text(following ? 'Following' : 'Follow'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: ElevatedButton(
+                              onPressed: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => ChatThreadScreen(
+                                      peerName: _displayName,
+                                      peerId: widget.authorId,
+                                    ),
+                                  ),
+                                );
+                              },
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.primary,
+                                foregroundColor: AppColors.onPrimary,
+                              ),
+                              child: const Text('Message'),
+                            ),
+                          ),
+                        ],
+                      ),
                   ],
                   const SizedBox(height: 24),
                   Text('Cook log', style: AppTextStyles.subtitle),

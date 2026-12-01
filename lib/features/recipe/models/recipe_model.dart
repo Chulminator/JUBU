@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'dietary_flags.dart';
+
 /// A single recipe ingredient with optional store aisle tip.
 class Ingredient {
   Ingredient({
@@ -46,8 +48,7 @@ class RecipeStep {
   final String instruction;
   final int? timerMinutes;
 
-  /// Local gallery file path for an optional step photo.
-  /// Stored as a string for now (not Firebase Storage).
+  /// Local gallery file path or Storage URL for an optional step photo.
   final String? imagePath;
 
   Map<String, dynamic> toMap() => <String, dynamic>{
@@ -77,7 +78,12 @@ class RecipeModel {
     required this.username,
     this.authorTitle,
     required this.imageUrl,
-    required this.cookingTimeMinutes,
+    this.prepTimeMinutes = 0,
+    this.cookTimeMinutes = 0,
+    int? cookingTimeMinutes,
+    this.difficulty = RecipeDifficulty.medium,
+    this.dietaryFlags = const DietaryFlags(),
+    this.systemTags = const <String>[],
     required this.ingredients,
     required this.steps,
     this.satisfactionScore = 5.0,
@@ -88,7 +94,9 @@ class RecipeModel {
     this.remixCount = 0,
     this.servings = 2,
     required this.createdAt,
-  });
+  }) : cookingTimeMinutes = cookingTimeMinutes ??
+            ((prepTimeMinutes < 0 ? 0 : prepTimeMinutes) +
+                (cookTimeMinutes < 0 ? 0 : cookTimeMinutes));
 
   final String id;
   final String title;
@@ -99,7 +107,22 @@ class RecipeModel {
   final String username;
   final String? authorTitle;
   final String imageUrl;
+
+  /// Hands-on prep / mise en place.
+  final int prepTimeMinutes;
+
+  /// Active cook / simmer / bake time.
+  final int cookTimeMinutes;
+
+  /// Total minutes (prep + cook). Kept for older clients / feed chips.
   final int cookingTimeMinutes;
+
+  final RecipeDifficulty difficulty;
+  final DietaryFlags dietaryFlags;
+
+  /// Auto tags like `sys_nut_free` — not shown in the public hashtag line.
+  final List<String> systemTags;
+
   final List<Ingredient> ingredients;
   final List<RecipeStep> steps;
 
@@ -131,7 +154,10 @@ class RecipeModel {
               .trim()
               .replaceFirst(RegExp(r'^#+'), '')
               .replaceAll(RegExp(r'\s+'), '');
-          return clean.isEmpty ? '' : '#$clean';
+          if (clean.isEmpty || clean.startsWith('sys_')) {
+            return '';
+          }
+          return '#$clean';
         })
         .where((String s) => s.isNotEmpty)
         .join(' ');
@@ -146,7 +172,12 @@ class RecipeModel {
       'username': username,
       'authorTitle': authorTitle,
       'imageUrl': imageUrl,
+      'prepTimeMinutes': prepTimeMinutes,
+      'cookTimeMinutes': cookTimeMinutes,
       'cookingTimeMinutes': cookingTimeMinutes,
+      'difficulty': difficulty.firestoreValue,
+      'dietaryFlags': dietaryFlags.toMap(),
+      'systemTags': systemTags,
       'ingredients': ingredients.map((Ingredient e) => e.toMap()).toList(),
       'steps': steps.map((RecipeStep e) => e.toMap()).toList(),
       'satisfactionScore': satisfactionScore,
@@ -165,6 +196,16 @@ class RecipeModel {
   ) {
     final Map<String, dynamic> data = doc.data() ?? <String, dynamic>{};
     final created = data['createdAt'];
+    final int legacyTotal =
+        (data['cookingTimeMinutes'] as num?)?.toInt() ?? 0;
+    final int prep = (data['prepTimeMinutes'] as num?)?.toInt() ?? 0;
+    final int cook = (data['cookTimeMinutes'] as num?)?.toInt() ??
+        (prep == 0 ? legacyTotal : 0);
+    final DietaryFlags flags = DietaryFlags.fromMap(
+      data['dietaryFlags'] is Map
+          ? Map<String, dynamic>.from(data['dietaryFlags'] as Map)
+          : null,
+    );
     return RecipeModel(
       id: doc.id,
       title: data['title'] as String? ?? '',
@@ -173,7 +214,15 @@ class RecipeModel {
       username: data['username'] as String? ?? '',
       authorTitle: data['authorTitle'] as String?,
       imageUrl: data['imageUrl'] as String? ?? '',
-      cookingTimeMinutes: (data['cookingTimeMinutes'] as num?)?.toInt() ?? 0,
+      prepTimeMinutes: prep,
+      cookTimeMinutes: cook,
+      cookingTimeMinutes: legacyTotal > 0 ? legacyTotal : prep + cook,
+      difficulty: RecipeDifficultyX.fromFirestore(data['difficulty'] as String?),
+      dietaryFlags: flags,
+      systemTags: (data['systemTags'] as List<dynamic>?)
+              ?.map((dynamic e) => e.toString())
+              .toList() ??
+          flags.toSystemTags(),
       ingredients: _maps(data['ingredients'])
           .map(Ingredient.fromMap)
           .toList(),

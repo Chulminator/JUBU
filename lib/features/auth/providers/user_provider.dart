@@ -38,6 +38,9 @@ class UserProvider extends ChangeNotifier {
   bool isFollowing(String authorId) =>
       _currentUser.followingUids.contains(authorId);
 
+  bool isBlocked(String authorId) =>
+      _currentUser.blockedUids.contains(authorId);
+
   @override
   void dispose() {
     _authSub?.cancel();
@@ -107,6 +110,7 @@ class UserProvider extends ChangeNotifier {
     bool clearEquippedTitle = false,
     List<String>? titleBadges,
     List<String>? followingUids,
+    List<String>? blockedUids,
     List<String>? pendingRatingIds,
     int? cookCount,
     bool? pushMessages,
@@ -124,6 +128,7 @@ class UserProvider extends ChangeNotifier {
       clearEquippedTitle: clearEquippedTitle,
       titleBadges: titleBadges,
       followingUids: followingUids,
+      blockedUids: blockedUids,
       pendingRatingIds: pendingRatingIds,
       cookCount: cookCount,
       pushMessages: pushMessages,
@@ -211,7 +216,42 @@ class UserProvider extends ChangeNotifier {
     );
   }
 
+  /// Block a cook: hide their posts and unfollow if needed.
+  Future<bool> blockUser(String authorId) async {
+    if (authorId.isEmpty ||
+        authorId == _currentUser.uid ||
+        _currentUser.uid.isEmpty) {
+      return false;
+    }
+    if (_currentUser.blockedUids.contains(authorId)) {
+      return true;
+    }
+    if (_currentUser.followingUids.contains(authorId)) {
+      final bool unfollowed = await toggleFollow(authorId);
+      if (!unfollowed) {
+        return false;
+      }
+    }
+    return updatePreferences(
+      blockedUids: <String>[..._currentUser.blockedUids, authorId],
+    );
+  }
+
+  Future<bool> unblockUser(String authorId) async {
+    if (!_currentUser.blockedUids.contains(authorId)) {
+      return true;
+    }
+    return updatePreferences(
+      blockedUids: _currentUser.blockedUids
+          .where((String id) => id != authorId)
+          .toList(),
+    );
+  }
+
   Future<bool> toggleFollow(String authorId) async {
+    if (_currentUser.blockedUids.contains(authorId)) {
+      return false;
+    }
     if (authorId.isEmpty ||
         authorId == _currentUser.uid ||
         _currentUser.uid.isEmpty) {

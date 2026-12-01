@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart';
@@ -13,12 +14,16 @@ import '../../auth/models/user_model.dart';
 import '../../auth/providers/user_provider.dart';
 import '../../auth/services/auth_service.dart';
 import '../../auth/services/user_service.dart';
+import '../../auth/views/legal_screen.dart';
 import '../../auth/views/onboarding_screen.dart';
+import '../../auth/views/title_badge_screen.dart';
 import '../../debug/views/debug_hub_screen.dart';
+import '../../moderation/views/blocked_users_screen.dart';
 import '../../messages/services/message_service.dart';
 import '../../messages/views/messages_screen.dart';
 import '../../notifications/services/notification_service.dart';
 import '../../notifications/views/notifications_screen.dart';
+import '../models/dietary_flags.dart';
 import '../models/recipe_model.dart';
 import '../services/mock_recipe_service.dart';
 import '../services/recipe_recommend.dart';
@@ -26,6 +31,7 @@ import '../services/recipe_service.dart';
 import '../services/storage_service.dart';
 import 'create_recipe_screen.dart';
 import 'cook_profile_screen.dart';
+import 'dietary_guide_screen.dart';
 import 'follow_list_screen.dart';
 import 'pending_ratings_screen.dart';
 import 'recipe_detail_screen.dart';
@@ -49,6 +55,9 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
   int _unreadChats = 0;
   String? _unreadListenUid;
   StreamSubscription<int>? _unreadSub;
+  int _homeMixNonce = 0;
+  String _homeMixKey = '';
+  List<RecipeModel> _homeMixCache = const <RecipeModel>[];
 
   @override
   void initState() {
@@ -58,8 +67,12 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
         if (!_seedAttempted) {
           _seedAttempted = true;
           try {
-            await RecipeService.instance.seedInitialDataIfEmpty();
-          } catch (_) {
+            final int written =
+                await RecipeService.instance.seedInitialDataIfEmpty();
+            debugPrint('JUBU seed upsert wrote $written docs');
+            await RecipeService.instance.patchSeedMetadata();
+          } catch (e, st) {
+            debugPrint('JUBU seed failed: $e\n$st');
             if (list.isEmpty && mounted) {
               setState(() => _useMock = true);
             }
@@ -69,7 +82,9 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
           _seedCleanupAttempted = true;
           try {
             await RecipeService.instance.cleanupDuplicateSeedPosts();
-          } catch (_) {}
+          } catch (e) {
+            debugPrint('JUBU seed cleanup failed: $e');
+          }
         }
         if (!mounted) {
           return;
@@ -79,13 +94,20 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
         }
         setState(() {
           _useMock = false;
-          _recipes = list;
+          // Merge local catalog so Explore shows ~30 even before stream catches up.
+          _recipes = RecipeService.instance.mergeWithLocalSeeds(list);
         });
         await _loadMyRecipes();
       },
-      onError: (Object _) {
+      onError: (Object e) {
+        debugPrint('JUBU recipes stream error: $e');
         if (mounted) {
-          setState(() => _useMock = true);
+          setState(() {
+            _useMock = true;
+            _recipes = RecipeService.instance.mergeWithLocalSeeds(
+              MockRecipeService.getRecipes(),
+            );
+          });
         }
       },
     );
@@ -151,6 +173,33 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
     }
   }
 
+  /// Stable until pull-to-refresh bumps [_homeMixNonce] or inputs change.
+  List<RecipeModel> _friendsHomeMix({
+    required List<RecipeModel> pool,
+    required List<String> followingUids,
+    required List<String> preferredCuisines,
+    required Set<String> blockedUids,
+  }) {
+    final String key = <String>[
+      '$_homeMixNonce',
+      followingUids.join(','),
+      preferredCuisines.join(','),
+      blockedUids.join(','),
+      pool.map((RecipeModel r) => r.id).join(','),
+    ].join('|');
+    if (key == _homeMixKey) {
+      return _homeMixCache;
+    }
+    _homeMixKey = key;
+    _homeMixCache = buildFriendsHomeFeed(
+      recipes: pool,
+      followingUids: followingUids,
+      preferredCuisines: preferredCuisines,
+      blockedUids: blockedUids,
+    );
+    return _homeMixCache;
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = context.watch<UserProvider>().currentUser;
@@ -158,18 +207,29 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
     final List<RecipeModel> recipes =
         _useMock ? MockRecipeService.getRecipes() : _recipes;
     // Explore = discovery of others (search included via same list).
+    final Set<String> blocked = user.blockedUids.toSet();
     final List<RecipeModel> exploreRecipes = recipes
-        .where((RecipeModel r) => myUid.isEmpty || r.authorId != myUid)
+        .where(
+          (RecipeModel r) =>
+              (myUid.isEmpty || r.authorId != myUid) &&
+              !blocked.contains(r.authorId),
+        )
         .toList(growable: false);
     final List<RecipeModel> sampleRecipes = MockRecipeService.getRecipes()
         .where(
-          (RecipeModel r) => r.authorId != MockRecipeService.currentUserId,
+          (RecipeModel r) =>
+              r.authorId != MockRecipeService.currentUserId &&
+              !blocked.contains(r.authorId),
         )
         .toList(growable: false);
     final bool showSampleExplore = exploreRecipes.isEmpty;
-    final List<RecipeModel> homeRecipes = recommendRecipes(
-      recipes: showSampleExplore ? sampleRecipes : exploreRecipes,
+    final List<RecipeModel> homePool =
+        showSampleExplore ? sampleRecipes : exploreRecipes;
+    final List<RecipeModel> homeRecipes = _friendsHomeMix(
+      pool: homePool,
+      followingUids: user.followingUids,
       preferredCuisines: user.preferredCuisines,
+      blockedUids: blocked,
     );
     final List<RecipeModel> myRecipes =
         _useMock ? MockRecipeService.getMyRecipes() : _myRecipes;
@@ -235,6 +295,12 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
                 _FriendsFeedView(
                   recipes: homeRecipes,
                   showingSamples: showSampleExplore && homeRecipes.isNotEmpty,
+                  onRefresh: () async {
+                    if (!mounted) {
+                      return;
+                    }
+                    setState(() => _homeMixNonce++);
+                  },
                 ),
                 _RecipeOnlyMetaGrid(
                   recipes: showSampleExplore ? sampleRecipes : exploreRecipes,
@@ -384,40 +450,21 @@ class _SettingsEndDrawer extends StatelessWidget {
               onTap: () => _pickProfilePhoto(context),
             ),
             SwitchListTile(
-              secondary: const Icon(Icons.chat_bubble_outline),
-              title: const Text('Push: messages'),
+              secondary: const Icon(Icons.notifications_outlined),
+              title: const Text('Push notifications'),
               subtitle: Text(
-                'Lock-screen alert when someone messages you (off by default)',
+                'Lock-screen alerts for new messages and followers',
                 style: AppTextStyles.bodySmall,
               ),
-              value: user.pushMessages,
+              value: user.pushAlertsEnabled,
               activeThumbColor: AppColors.primary,
               onChanged: (bool value) async {
                 final bool saved = await context
                     .read<UserProvider>()
-                    .updatePreferences(pushMessages: value);
-                if (!saved && context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Could not save notification setting.'),
-                    ),
-                  );
-                }
-              },
-            ),
-            SwitchListTile(
-              secondary: const Icon(Icons.person_add_alt_1_outlined),
-              title: const Text('Push: follows'),
-              subtitle: Text(
-                'Lock-screen alert when someone follows you (off by default)',
-                style: AppTextStyles.bodySmall,
-              ),
-              value: user.pushFollows,
-              activeThumbColor: AppColors.primary,
-              onChanged: (bool value) async {
-                final bool saved = await context
-                    .read<UserProvider>()
-                    .updatePreferences(pushFollows: value);
+                    .updatePreferences(
+                      pushMessages: value,
+                      pushFollows: value,
+                    );
                 if (!saved && context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
@@ -473,55 +520,56 @@ class _SettingsEndDrawer extends StatelessWidget {
                 onChanged();
               },
             ),
-            const Divider(height: 1),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-              child: Text('Title badge', style: AppTextStyles.subtitle),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text(
-                'Shown next to @${user.username} on your posts',
+            ListTile(
+              leading: const Icon(Icons.emoji_events_outlined),
+              title: const Text('Title badge'),
+              subtitle: Text(
+                user.equippedTitle?.trim().isNotEmpty == true
+                    ? user.equippedTitle!
+                    : 'None equipped · ${user.titleBadges.length} unlocked',
                 style: AppTextStyles.bodySmall,
               ),
-            ),
-            ListTile(
-              title: const Text('None'),
-              trailing: user.equippedTitle == null
-                  ? const Icon(Icons.check, color: AppColors.primary)
-                  : null,
-              onTap: () async {
-                final bool saved = await context
-                    .read<UserProvider>()
-                    .setEquippedTitle(null);
-                if (!saved && context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Could not save your profile.'),
-                    ),
-                  );
-                }
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const TitleBadgeScreen(),
+                  ),
+                );
               },
             ),
-            ...user.titleBadges.map(
-              (String badge) => ListTile(
-                title: Text(badge),
-                trailing: user.equippedTitle == badge
-                    ? const Icon(Icons.check, color: AppColors.primary)
-                    : null,
-                onTap: () async {
-                  final bool saved = await context
-                      .read<UserProvider>()
-                      .setEquippedTitle(badge);
-                  if (!saved && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Could not save your profile.'),
-                      ),
-                    );
-                  }
-                },
+            ListTile(
+              leading: const Icon(Icons.block),
+              title: const Text('Blocked cooks'),
+              subtitle: Text(
+                user.blockedUids.isEmpty
+                    ? 'Unblock anyone here anytime'
+                    : '${user.blockedUids.length} blocked · tap to unblock',
+                style: AppTextStyles.bodySmall,
               ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const BlockedUsersScreen(),
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.gavel_outlined),
+              title: const Text('Privacy & Terms'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const LegalScreen(),
+                  ),
+                );
+              },
             ),
             const Divider(height: 1),
             ListTile(
@@ -825,17 +873,60 @@ class _RecipeMetaCard extends StatelessWidget {
     );
   }
 
+  String get _timeDifficultyLine {
+    final int prep = recipe.prepTimeMinutes < 0 ? 0 : recipe.prepTimeMinutes;
+    final int cook = recipe.cookTimeMinutes > 0
+        ? recipe.cookTimeMinutes
+        : (recipe.cookingTimeMinutes < 0 ? 0 : recipe.cookingTimeMinutes);
+    final StringBuffer buf = StringBuffer();
+    if (prep > 0) {
+      buf.write('Prep ${prep}m');
+    }
+    if (cook > 0) {
+      if (buf.isNotEmpty) {
+        buf.write(' · ');
+      }
+      buf.write('Cook ${cook}m');
+    }
+    if (buf.isEmpty) {
+      final int total =
+          recipe.cookingTimeMinutes < 0 ? 0 : recipe.cookingTimeMinutes;
+      buf.write('${total}m');
+    }
+    buf.write(' · ${recipe.difficulty.label}');
+    return buf.toString();
+  }
+
   @override
   Widget build(BuildContext context) {
     if (photoOnly) {
+      final int totalMins = recipe.cookingTimeMinutes < 0
+          ? 0
+          : recipe.cookingTimeMinutes;
       return Material(
         color: AppColors.cardBackground,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => _openDetail(context),
-          child: AspectRatio(
-            aspectRatio: 1,
-            child: _cover(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Expanded(child: _cover()),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 4, 4, 5),
+                child: Text(
+                  '${totalMins}m · ${recipe.difficulty.label}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.bodySmall.copyWith(
+                    fontSize: 10,
+                    height: 1.1,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       );
@@ -870,6 +961,30 @@ class _RecipeMetaCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.subtitle.copyWith(fontSize: 16),
                   ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          _timeDifficultyLine,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.bodySmall,
+                        ),
+                      ),
+                      if (recipe.authorTitle != null &&
+                          recipe.authorTitle!.trim().isNotEmpty)
+                        Text(
+                          recipe.authorTitle!,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: AppTextStyles.bodySmall.copyWith(
+                            color: AppColors.secondary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                    ],
+                  ),
                   const SizedBox(height: 6),
                   Row(
                     children: <Widget>[
@@ -886,6 +1001,7 @@ class _RecipeMetaCard extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: GestureDetector(
                           onTap: () {
@@ -904,11 +1020,12 @@ class _RecipeMetaCard extends StatelessWidget {
                           child: Text(
                             '@${recipe.username}',
                             maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            softWrap: false,
                             textAlign: TextAlign.right,
                             style: AppTextStyles.bodySmall.copyWith(
                               fontWeight: FontWeight.w600,
                               decoration: TextDecoration.underline,
+                              color: AppColors.textPrimary,
                             ),
                           ),
                         ),
@@ -1038,12 +1155,17 @@ class _ExpandableDescriptionState extends State<_ExpandableDescription> {
 
 /// Shared pull-to-refresh + bottom load-more with fork/knife spinner.
 mixin _UtensilScrollLoading<T extends StatefulWidget> on State<T> {
+  /// Page size should be a multiple of 3 for Explore's 3-column grid.
+  int get utensilPageSize => 9;
+
   final ScrollController utensilScrollController = ScrollController();
   bool utensilLoadingMore = false;
+  late int utensilVisibleCount = utensilPageSize;
 
   @override
   void initState() {
     super.initState();
+    utensilVisibleCount = utensilPageSize;
     utensilScrollController.addListener(_onUtensilScroll);
   }
 
@@ -1054,26 +1176,79 @@ mixin _UtensilScrollLoading<T extends StatefulWidget> on State<T> {
     super.dispose();
   }
 
+  int get utensilTotalCount => 0;
+
+  void utensilResetPage() {
+    utensilVisibleCount = utensilPageSize;
+  }
+
+  List<E> utensilPageOf<E>(List<E> all) {
+    if (all.length <= utensilVisibleCount) {
+      return all;
+    }
+    return all.sublist(0, utensilVisibleCount);
+  }
+
   void _onUtensilScroll() {
     if (!utensilScrollController.hasClients || utensilLoadingMore) {
       return;
     }
     final position = utensilScrollController.position;
-    if (position.pixels >= position.maxScrollExtent - 120) {
+    if (position.pixels >= position.maxScrollExtent - 180) {
       _runLoadMore();
     }
   }
 
-  Future<void> _runLoadMore() async {
-    setState(() => utensilLoadingMore = true);
-    await Future<void>.delayed(const Duration(milliseconds: 900));
-    if (mounted) {
-      setState(() => utensilLoadingMore = false);
-    }
+  /// If the grid does not fill the screen, keep fetching until it can scroll
+  /// (or until everything is loaded).
+  void utensilFillIfShort() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || utensilLoadingMore) {
+        return;
+      }
+      if (utensilVisibleCount >= utensilTotalCount) {
+        return;
+      }
+      if (!utensilScrollController.hasClients) {
+        return;
+      }
+      final double extent = utensilScrollController.position.maxScrollExtent;
+      if (extent <= 8) {
+        _runLoadMore();
+      }
+    });
   }
 
+  Future<void> _runLoadMore() async {
+    final int total = utensilTotalCount;
+    if (utensilLoadingMore || utensilVisibleCount >= total) {
+      return;
+    }
+    setState(() => utensilLoadingMore = true);
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      utensilVisibleCount = utensilVisibleCount + utensilPageSize > total
+          ? total
+          : utensilVisibleCount + utensilPageSize;
+      utensilLoadingMore = false;
+    });
+    utensilFillIfShort();
+  }
+
+  Future<void> Function()? get utensilOnRefresh => null;
+
   Future<void> utensilRefresh() async {
-    await Future<void>.delayed(const Duration(milliseconds: 900));
+    final Future<void> Function()? extra = utensilOnRefresh;
+    if (extra != null) {
+      await extra();
+    }
+    if (mounted) {
+      setState(utensilResetPage);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 450));
   }
 
   Widget utensilRefreshControl() {
@@ -1111,9 +1286,77 @@ class _RecipeOnlyMetaGrid extends StatefulWidget {
 class _RecipeOnlyMetaGridState extends State<_RecipeOnlyMetaGrid>
     with _UtensilScrollLoading<_RecipeOnlyMetaGrid> {
   final TextEditingController _search = TextEditingController();
+  final Random _rng = Random();
   String _query = '';
+  final Set<DietaryFlagKind> _dietaryFilters = <DietaryFlagKind>{};
+  int? _maxTotalMinutes;
   List<UserModel> _cooks = const <UserModel>[];
   int _cookSearchGen = 0;
+  List<RecipeModel> _ordered = const <RecipeModel>[];
+  String _orderKey = '';
+
+  /// 7 full rows × 3 columns (not 20 — incomplete last row).
+  @override
+  int get utensilPageSize => 21;
+
+  @override
+  int get utensilTotalCount => _ordered.length;
+
+  @override
+  Future<void> Function()? get utensilOnRefresh => _reshuffleExplore;
+
+  String _sortedIdsKey(List<RecipeModel> list) {
+    final List<String> ids =
+        list.map((RecipeModel r) => r.id).toList(growable: true)..sort();
+    return ids.join(',');
+  }
+
+  /// Pull-to-refresh (Instagram-style): reshuffle and show the first 21 again.
+  Future<void> _reshuffleExplore() async {
+    final List<RecipeModel> next = List<RecipeModel>.of(_computeFiltered())
+      ..shuffle(_rng);
+    setState(() {
+      _ordered = next;
+      _orderKey = _sortedIdsKey(next);
+      utensilResetPage();
+    });
+    if (utensilScrollController.hasClients) {
+      utensilScrollController.jumpTo(0);
+    }
+  }
+
+  /// Sync catalog membership without reshuffling while the user scrolls.
+  void _syncOrdered(List<RecipeModel> filtered) {
+    final String key = _sortedIdsKey(filtered);
+    final Map<String, RecipeModel> byId = <String, RecipeModel>{
+      for (final RecipeModel r in filtered) r.id: r,
+    };
+    if (key == _orderKey) {
+      // Same set: refresh model snapshots only, keep order + page position.
+      _ordered = _ordered
+          .where((RecipeModel r) => byId.containsKey(r.id))
+          .map((RecipeModel r) => byId[r.id]!)
+          .toList(growable: false);
+      return;
+    }
+    _orderKey = key;
+    if (_ordered.isEmpty) {
+      _ordered = List<RecipeModel>.of(filtered)..shuffle(_rng);
+    } else {
+      final List<RecipeModel> kept = _ordered
+          .where((RecipeModel r) => byId.containsKey(r.id))
+          .map((RecipeModel r) => byId[r.id]!)
+          .toList();
+      final Set<String> keptIds =
+          kept.map((RecipeModel r) => r.id).toSet();
+      final List<RecipeModel> added = filtered
+          .where((RecipeModel r) => !keptIds.contains(r.id))
+          .toList()
+        ..shuffle(_rng);
+      _ordered = <RecipeModel>[...kept, ...added];
+    }
+    utensilResetPage();
+  }
 
   @override
   void dispose() {
@@ -1146,23 +1389,69 @@ class _RecipeOnlyMetaGridState extends State<_RecipeOnlyMetaGrid>
     }
   }
 
-  List<RecipeModel> get _filtered {
+  void _toggleDietaryFilter(DietaryFlagKind kind) {
+    setState(() {
+      utensilResetPage();
+      if (_dietaryFilters.contains(kind)) {
+        _dietaryFilters.remove(kind);
+      } else {
+        _dietaryFilters.add(kind);
+      }
+    });
+  }
+
+  void _setMaxMinutes(int? minutes) {
+    setState(() {
+      utensilResetPage();
+      _maxTotalMinutes = _maxTotalMinutes == minutes ? null : minutes;
+    });
+  }
+
+  List<RecipeModel> _computeFiltered() {
     final String q = _query.trim().toLowerCase();
-    if (q.isEmpty) {
-      return widget.recipes;
-    }
     return widget.recipes.where((RecipeModel r) {
+      if (!r.dietaryFlags.matchesAll(_dietaryFilters)) {
+        return false;
+      }
+      if (_maxTotalMinutes != null &&
+          r.cookingTimeMinutes > _maxTotalMinutes!) {
+        return false;
+      }
+      if (q.isEmpty) {
+        return true;
+      }
       final String tags = r.hashtags.join(' ').toLowerCase();
       return r.title.toLowerCase().contains(q) ||
           r.username.toLowerCase().contains(q) ||
           r.description.toLowerCase().contains(q) ||
-          tags.contains(q);
+          tags.contains(q) ||
+          r.dietaryFlags.matchesSearchQuery(q) ||
+          r.difficulty.label.toLowerCase().contains(q);
     }).toList();
+  }
+
+  String get _emptyMessage {
+    final bool hasQuery = _query.trim().isNotEmpty;
+    final bool hasFilters =
+        _dietaryFilters.isNotEmpty || _maxTotalMinutes != null;
+    if (!hasQuery && !hasFilters) {
+      return 'No recipes yet.';
+    }
+    if (hasFilters && !hasQuery) {
+      return 'No recipes match these filters.';
+    }
+    if (hasFilters) {
+      return 'No recipes or cooks match “$_query” with these filters.';
+    }
+    return 'No recipes or cooks match “$_query”.';
   }
 
   @override
   Widget build(BuildContext context) {
-    final List<RecipeModel> recipes = _filtered;
+    _syncOrdered(_computeFiltered());
+    final List<RecipeModel> recipes = _ordered;
+    // Do not auto-fill all pages — scroll down should append the next 21.
+    final List<RecipeModel> page = utensilPageOf(recipes);
 
     return Column(
       children: <Widget>[
@@ -1173,7 +1462,7 @@ class _RecipeOnlyMetaGridState extends State<_RecipeOnlyMetaGrid>
             style: AppTextStyles.body,
             textInputAction: TextInputAction.search,
             decoration: InputDecoration(
-              hintText: 'Search recipes, cooks, tags…',
+              hintText: 'Search recipes, cooks, tags, diets…',
               hintStyle: AppTextStyles.bodySmall,
               prefixIcon: const Icon(Icons.search),
               suffixIcon: _query.isEmpty
@@ -1198,14 +1487,118 @@ class _RecipeOnlyMetaGridState extends State<_RecipeOnlyMetaGrid>
               ),
             ),
             onChanged: (String value) {
-              setState(() => _query = value);
+              setState(() {
+                _query = value;
+                utensilResetPage();
+              });
               _searchCooks(value);
             },
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: SizedBox(
+            height: 36,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: <Widget>[
+                ...<int>[15, 30, 45, 60].map((int mins) {
+                  final bool selected = _maxTotalMinutes == mins;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: FilterChip(
+                      label: Text(
+                        '≤${mins}m',
+                        style: AppTextStyles.bodySmall.copyWith(
+                          color: selected
+                              ? AppColors.onPrimary
+                              : AppColors.textPrimary,
+                          fontSize: 12,
+                        ),
+                      ),
+                      selected: selected,
+                      selectedColor: AppColors.swapHighlight,
+                      checkmarkColor: AppColors.onPrimary,
+                      backgroundColor: AppColors.cardBackground,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      onSelected: (_) => _setMaxMinutes(mins),
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: SizedBox(
+            height: 36,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              // Suggested keywords only — later ranked from user taste prefs.
+              children: ExploreDietarySuggestions.forUser(
+                preferredCuisines:
+                    context.watch<UserProvider>().currentUser.preferredCuisines,
+              ).map((DietaryFlagKind kind) {
+                final bool selected = _dietaryFilters.contains(kind);
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: FilterChip(
+                    label: Text(
+                      kind.info.shortLabel,
+                      style: AppTextStyles.bodySmall.copyWith(
+                        color: selected
+                            ? AppColors.onPrimary
+                            : AppColors.textPrimary,
+                        fontSize: 12,
+                      ),
+                    ),
+                    selected: selected,
+                    selectedColor: AppColors.secondary,
+                    checkmarkColor: AppColors.onPrimary,
+                    backgroundColor: AppColors.cardBackground,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onSelected: (_) => _toggleDietaryFilter(kind),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  DietaryDisclaimer.banner,
+                  style: AppTextStyles.bodySmall.copyWith(fontSize: 11),
+                ),
+              ),
+              TextButton(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.only(left: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const DietaryGuideScreen(),
+                    ),
+                  );
+                },
+                child: const Text('Learn more'),
+              ),
+            ],
+          ),
+        ),
         if (widget.showingSamples)
           const Padding(
-            padding: EdgeInsets.fromLTRB(16, 10, 16, 0),
+            padding: EdgeInsets.fromLTRB(16, 6, 16, 0),
             child: Text(
               'Sample recipes, until more cooks post.',
               style: AppTextStyles.bodySmall,
@@ -1277,9 +1670,7 @@ class _RecipeOnlyMetaGridState extends State<_RecipeOnlyMetaGrid>
                   hasScrollBody: false,
                   child: Center(
                     child: Text(
-                      _query.trim().isEmpty
-                          ? 'No recipes yet.'
-                          : 'No recipes or cooks match “$_query”.',
+                      _emptyMessage,
                       style: AppTextStyles.bodySmall,
                       textAlign: TextAlign.center,
                     ),
@@ -1294,16 +1685,17 @@ class _RecipeOnlyMetaGridState extends State<_RecipeOnlyMetaGrid>
                       crossAxisCount: 3,
                       mainAxisSpacing: 2,
                       crossAxisSpacing: 2,
-                      childAspectRatio: 1,
+                      // Square photo + one short meta line under it.
+                      childAspectRatio: 0.78,
                     ),
                     delegate: SliverChildBuilderDelegate(
                       (BuildContext context, int index) {
                         return _RecipeMetaCard(
-                          recipe: recipes[index],
+                          recipe: page[index],
                           photoOnly: true,
                         );
                       },
-                      childCount: recipes.length,
+                      childCount: page.length,
                     ),
                   ),
                 ),
@@ -1321,10 +1713,12 @@ class _FriendsFeedView extends StatelessWidget {
   const _FriendsFeedView({
     required this.recipes,
     this.showingSamples = false,
+    this.onRefresh,
   });
 
   final List<RecipeModel> recipes;
   final bool showingSamples;
+  final Future<void> Function()? onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -1351,16 +1745,25 @@ class _FriendsFeedView extends StatelessWidget {
               style: AppTextStyles.bodySmall,
             ),
           ),
-        Expanded(child: _RecipeOnlyMetaList(recipes: recipes)),
+        Expanded(
+          child: _RecipeOnlyMetaList(
+            recipes: recipes,
+            onRefresh: onRefresh,
+          ),
+        ),
       ],
     );
   }
 }
 
 class _RecipeOnlyMetaList extends StatefulWidget {
-  const _RecipeOnlyMetaList({required this.recipes});
+  const _RecipeOnlyMetaList({
+    required this.recipes,
+    this.onRefresh,
+  });
 
   final List<RecipeModel> recipes;
+  final Future<void> Function()? onRefresh;
 
   @override
   State<_RecipeOnlyMetaList> createState() => _RecipeOnlyMetaListState();
@@ -1369,7 +1772,23 @@ class _RecipeOnlyMetaList extends StatefulWidget {
 class _RecipeOnlyMetaListState extends State<_RecipeOnlyMetaList>
     with _UtensilScrollLoading<_RecipeOnlyMetaList> {
   @override
+  Future<void> Function()? get utensilOnRefresh => widget.onRefresh;
+
+  @override
+  int get utensilTotalCount => widget.recipes.length;
+
+  @override
+  void didUpdateWidget(covariant _RecipeOnlyMetaList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.recipes.length != widget.recipes.length) {
+      utensilResetPage();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final List<RecipeModel> page = utensilPageOf(widget.recipes);
+    utensilFillIfShort();
     return CustomScrollView(
       controller: utensilScrollController,
       physics: const BouncingScrollPhysics(
@@ -1385,12 +1804,12 @@ class _RecipeOnlyMetaListState extends State<_RecipeOnlyMetaList>
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: _RecipeMetaCard(
-                    recipe: widget.recipes[index],
+                    recipe: page[index],
                     wide: true,
                   ),
                 );
               },
-              childCount: widget.recipes.length,
+              childCount: page.length,
             ),
           ),
         ),
@@ -1477,7 +1896,7 @@ class _MyLogView extends StatelessWidget {
                     crossAxisCount: 3,
                     mainAxisSpacing: 2,
                     crossAxisSpacing: 2,
-                    childAspectRatio: 1,
+                    childAspectRatio: 0.78,
                   ),
                   itemCount: recipes.length,
                   itemBuilder: (BuildContext context, int index) {

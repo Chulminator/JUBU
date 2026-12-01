@@ -167,21 +167,30 @@ AppBar의 시험관/자 **임시 토글은 제거**되었습니다. 단위는 �
 
 | 아이콘 | 탭 | 무엇을 보나요? |
 |--------|----|----------------|
-| 집 | Friends (홈) | 세로로 긴 사진(280) + 제목 + **별점 \| @username** + 설명(2줄+More) + `#hashtags` |
-| 돋보기 | Explore | 상단 검색창 + **사진만** 3열 그리드 |
+| 집 | Friends (홈) | 팔로잉+추천 **랜덤 믹스** + **페이지네이션**. 카드: 사진·제목·**Prep/Cook·난이도**·별점/칭호/@·설명·`#tags` |
+| 돋보기 | Explore | 검색 + 시간/dietary 필터 + **당기면 섞기** + **아래로 스크롤 시 다음 21장** + 사진 아래 `시간·난이도` |
 | 말풍선 | Messages | 대화 목록 + **미읽음 뱃지** (탭·목록) |
 | 원형 프로필 | My Log | 아바타·@닉·칭호 + **Followers \| Following** + 사진 3열 |
 
 **설정 (톱니바퀴)**  
 - 오른쪽 `endDrawer`  
-- **Push: messages / follows** (기본 OFF) / Profile photo / Profile & units / Awaiting rating / Title badge / Deactivate / Sign out
+- **Push notifications** / Profile photo / Profile & units / Awaiting rating / **Title badge** (휠) / **Blocked cooks** / **Privacy & Terms** / Deactivate / Sign out  
+- Dietary 가이드는 Explore·상세 **Learn more** (+ Legal 화면에서도 링크)
 
 **디버그 FAB**  
 - 피드 **왼쪽 아래** 작은 버그 버튼 → `DebugHubScreen` (Feed / Detail / Create / Cooking / Pending / Rate / Login / Onboarding / 칭호 해금 데모 / pending 큐 추가)
 
 **작성 화면 (`CreateRecipeScreen`)**  
-Cover → Title → Time/Category → Description → Hashtags(띄어쓰기마다 `#` 자동) → Ingredients → Steps  
-Username·칭호·별점은 저장 시 UserProvider에서 자동 적용 (폼에 없음).
+Cover → Title → **Prep / Cook (min)** → **Difficulty** → Servings → Description → Hashtags → Ingredients → Steps  
+저장 시 재료 이름으로 **dietaryFlags** 자동 계산 (nut/wheat/dairy/egg/soy/shellfish-free, veg/vegan, pregnancy-friendly*).  
+**면책:** 키워드 휴리스틱일 뿐 — 알레르기·의료·임신 조언 아님. 작성/상세/Explore/가이드에 경고 문구.  
+Username·칭호·별점은 UserProvider에서 자동 적용.
+
+**Dietary 가이드 (`DietaryGuideScreen`)**  
+Explore·상세 **Learn more**. 각 태그 의미 + 긴 면책 문구. (Settings drawer에는 두지 않음)
+
+**Explore dietary 필터**  
+검색 아래 **추천 키워드 칩** (`ExploreDietarySuggestions` — 지금은 기본 세트, 이후 취향 기반으로 교체). AND 조합. 텍스트 검색도 `vegan` 등 동의어 매칭.
 
 
 카드를 누르면 **상세**로 이동합니다.  
@@ -204,10 +213,11 @@ Username·칭호·별점은 저장 시 UserProvider에서 자동 적용 (폼에 
 **내 글 수정 / 삭제**
 1. My Log에서 **내 글** 열기 (Explore에는 내 글이 안 나옴)
 2. AppBar **연필** → 수정 후 Save changes / **휴지통** → Delete
-3. 남의 글 하단 **Cook your version** → 내용 미리채움, 사진·스텝 수정 후 내 글로 저장 (`parentRecipeId` = 원글)
+3. 남의 글 하단 **Fork this recipe** → 내용 미리채움, 사진·스텝 수정 후 내 글로 저장 (`parentRecipeId` = 원글)
 
 **Explore**
 - 검색·그리드 모두 **내 게시물 제외** (발견용). 내 글은 My Log.
+- dietary 필터 칩 + 검색어로 태그/난이도 매칭. 필터는 **추정**이므로 Learn more 면책 확인.
 
 **레이아웃:** 탭 없음. **한 화면 세로 스크롤**  
 순서: 커버 사진 → 제목/시간/카테고리 → `@username` | 칭호 → 별점(+선택 코멘트) → 설명 → 해시태그 → **Ingredients** → **Steps**
@@ -343,8 +353,8 @@ Cooking Mode를 **Done cooking**하면 바로 `RateRecipeScreen`이 열립니다
 1. 상세에서 **Servings** +/- → 재료량이 비율로 바뀜 (단위 변환도 유지)
 2. 작성 시 **Servings (base)** 입력 (기본 2). 옛 글은 기본 2인분으로 취급
 
-**Cook your version (참고 레시피)**
-1. 남의 글 상세 → **Cook your version**
+**Fork this recipe (참고 레시피)**
+1. 남의 글 상세 → **Fork this recipe**
 2. 폼이 원글 내용으로 채워짐 → 사진·재료·스텝 수정 → Save
 3. 내 글로 저장되고 원글에 `parentRecipeId`로 연결, 원글 `remixCount` +1
 
@@ -369,8 +379,8 @@ Cooking Mode를 **Done cooking**하면 바로 `RateRecipeScreen`이 열립니다
 
 | 상황 | 조건 | 결과 |
 |------|------|------|
-| Emily가 민수에게 채팅 | 민수가 Settings → **Push: messages** ON + Function deploy됨 | 민수 폰: “New message / @emily: …” |
-| Emily가 민수를 Follow | 민수가 **Push: follows** ON + Function deploy | 민수 폰: “New follower / @emily started following you” |
+| Emily가 민수에게 채팅 | 민수가 Settings → **Push notifications** ON + Function deploy됨 | 민수 폰: “New message / @emily: …” |
+| Emily가 민수를 Follow | 민수가 **Push notifications** ON + Function deploy | 민수 폰: “New follower / @emily started following you” |
 | 위와 같지만 스위치 OFF | (기본값) | **푸시 없음**. 앱 켜면 벨 인박스에만 쌓임 |
 | 별점 대기 | — | **푸시 안 함** (인박스만) |
 
@@ -408,14 +418,31 @@ Blaze 요금제 + Android에서 알림 권한 허용 필요.
 - [x] Firestore/Storage 보안 규칙 강화
 - [x] 인분(Servings) 조절 (상세 스케일)
 - [x] Explore에서 내 글 제외 (+ 검색)
+- [x] Explore dietary 필터 + Dietary tags 가이드/면책
 - [x] 시드 고정 id + 중복 샘플 정리
-- [x] Cook your version (참고 원글 + 작성 화면에서 수정)
+- [x] Fork this recipe (참고 원글 + 작성 화면에서 수정)
 - [x] 내 글 수정 (상세 Edit)
 - [x] Messages Firestore 저장 (chats + messages)
 - [x] 인앱 알림 (벨 + `users/{uid}/notifications`)
 - [x] 메시지 미읽음 뱃지 (탭 + 목록)
 - [x] My Log 프로필 헤더
 - [x] FCM 옵트인 푸시 (메시지·팔로우) + Cloud Function
+- [x] Prep/Cook time + Difficulty (easy/medium/hard)
+- [x] Dietary flags 자동 감지 (재료 → flags + sys_ 태그)
+- [x] Push notifications 통합 토글 / Title badge 휠 피커 화면
+
+### 아직 안 함 / 나중에 꼭 (PROJECT_SPEC §7–§8)
+- [ ] **홈/Explore 추천 알고리즘 고도화** (§7 — 지금은 placeholder + 믹스 골격만)
+- [ ] Explore 검색 키워드 취향 개인화
+- [x] Block / Report (`blockedUids`, `reports`, ⋯ 메뉴)
+- [x] Friends 팔로잉+추천 랜덤 믹스 (`buildFriendsHomeFeed`, 고정 순서 없음)
+- [x] Privacy & Terms (`LegalScreen`)
+- [x] Explore 필터 확장 (≤15/30/45/60m, dietary; 난이도 필터는 일단 제외)
+- [x] 홈·Explore 클라이언트 페이지네이션 (12개씩)
+- [ ] Firestore 커서 페이지네이션·검색 인덱스 (데이터 커지면)
+
+**Block/Report 사용:** 남의 레시피·프로필 AppBar **⋯** → Report 또는 Block. Settings → Blocked cooks에서 Unblock.  
+`firestore.rules`의 `reports` 규칙 **Publish** 필요.
 
 ---
 
@@ -486,4 +513,6 @@ lib/
 | `flutter test` 실패 | 예전 Hello World 테스트일 수 있음. 기능 확인은 `flutter run` 우선 |
 | 분석기 `MyApp` 오류 | 앱 클래스는 `MainApp`. 옛 테스트 이름 불일치 |
 
-작업 이력은 `CHANGELOG.md` (최신이 위)를 보세요. 제품/기술 전체 설계는 `PROJECT_SPEC.md` 입니다.
+작업 이력은 `CHANGELOG.md` (최신이 위)를 보세요.  
+제품·아키텍처 기준 + **미래 추천 알고리즘 메모**는 `PROJECT_SPEC.md` (§7) 입니다.  
+일상 구현 디테일은 이 MANUAL이 더 자주 갱신됩니다.

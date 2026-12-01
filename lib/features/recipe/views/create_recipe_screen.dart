@@ -10,6 +10,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
 import '../../auth/providers/user_provider.dart';
 import '../../auth/views/title_badge_unlock_screen.dart';
+import '../models/dietary_flags.dart';
 import '../models/recipe_model.dart';
 import '../services/recipe_service.dart';
 import '../services/storage_service.dart';
@@ -41,7 +42,8 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
 
   final TextEditingController _title = TextEditingController();
   final TextEditingController _description = TextEditingController();
-  final TextEditingController _cookTime = TextEditingController();
+  final TextEditingController _prepTime = TextEditingController(text: '10');
+  final TextEditingController _cookTime = TextEditingController(text: '20');
   final TextEditingController _servings = TextEditingController(text: '2');
   final TextEditingController _hashtags = TextEditingController(text: '#');
 
@@ -52,6 +54,7 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
   final List<_IngredientDraft> _ingredients = <_IngredientDraft>[];
   final List<_StepDraft> _steps = <_StepDraft>[];
 
+  RecipeDifficulty _difficulty = RecipeDifficulty.medium;
   bool _saving = false;
 
   static const String _fallbackImage =
@@ -85,7 +88,13 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
   void _prefill(RecipeModel source, {required bool inspired}) {
     _title.text = inspired ? source.title : source.title;
     _description.text = source.description;
-    _cookTime.text = '${source.cookingTimeMinutes}';
+    final int prep = source.prepTimeMinutes;
+    final int cook = source.cookTimeMinutes > 0
+        ? source.cookTimeMinutes
+        : source.cookingTimeMinutes;
+    _prepTime.text = '${prep < 0 ? 0 : prep}';
+    _cookTime.text = '${cook < 0 ? 0 : cook}';
+    _difficulty = source.difficulty;
     _servings.text = '${source.servings < 1 ? 2 : source.servings}';
     _hashtags.text = source.hashtagsLine.isEmpty ? '#' : source.hashtagsLine;
     if (source.imageUrl.trim().isNotEmpty) {
@@ -131,6 +140,7 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
   void dispose() {
     _title.dispose();
     _description.dispose();
+    _prepTime.dispose();
     _cookTime.dispose();
     _servings.dispose();
     _hashtags.dispose();
@@ -346,6 +356,12 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
       return;
     }
 
+    final int prepMins = int.tryParse(_prepTime.text.trim()) ?? 0;
+    final int cookMins = int.tryParse(_cookTime.text.trim()) ?? 0;
+    final DietaryFlags flags = DietaryFlagDetector.fromIngredients(
+      ingredients.map((Ingredient i) => i.name),
+    );
+
     final RecipeModel? existing = widget.existing;
     final RecipeModel recipe = RecipeModel(
       id: existing?.id ?? 'local',
@@ -355,7 +371,12 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
       username: user.username,
       authorTitle: user.equippedTitle,
       imageUrl: coverUrl,
-      cookingTimeMinutes: int.tryParse(_cookTime.text.trim()) ?? 0,
+      prepTimeMinutes: prepMins,
+      cookTimeMinutes: cookMins,
+      cookingTimeMinutes: prepMins + cookMins,
+      difficulty: _difficulty,
+      dietaryFlags: flags,
+      systemTags: flags.toSystemTags(),
       ingredients: ingredients,
       steps: uploadedSteps,
       satisfactionScore: existing?.satisfactionScore ?? 5.0,
@@ -479,16 +500,51 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
                   (v == null || v.trim().isEmpty) ? 'Enter a title' : null,
             ),
             const SizedBox(height: 10),
-            TextFormField(
-              controller: _cookTime,
-              style: AppTextStyles.body,
-              keyboardType: TextInputType.number,
-              inputFormatters: <TextInputFormatter>[
-                FilteringTextInputFormatter.digitsOnly,
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: TextFormField(
+                    controller: _prepTime,
+                    style: AppTextStyles.body,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: <TextInputFormatter>[
+                      FilteringTextInputFormatter.digitsOnly,
+                    ],
+                    decoration: _field('Prep (min)'),
+                    validator: (String? v) =>
+                        (v == null || v.trim().isEmpty) ? 'Required' : null,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextFormField(
+                    controller: _cookTime,
+                    style: AppTextStyles.body,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: <TextInputFormatter>[
+                      FilteringTextInputFormatter.digitsOnly,
+                    ],
+                    decoration: _field('Cook (min)'),
+                    validator: (String? v) =>
+                        (v == null || v.trim().isEmpty) ? 'Required' : null,
+                  ),
+                ),
               ],
-              decoration: _field('Cook time (min)'),
-              validator: (String? v) =>
-                  (v == null || v.trim().isEmpty) ? 'Required' : null,
+            ),
+            const SizedBox(height: 10),
+            Text('Difficulty', style: AppTextStyles.subtitle),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: RecipeDifficulty.values.map((RecipeDifficulty d) {
+                final bool selected = _difficulty == d;
+                return ChoiceChip(
+                  label: Text(d.label),
+                  selected: selected,
+                  selectedColor: AppColors.secondaryLight,
+                  onSelected: (_) => setState(() => _difficulty = d),
+                );
+              }).toList(),
             ),
             const SizedBox(height: 10),
             TextFormField(
@@ -499,6 +555,11 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
                 FilteringTextInputFormatter.digitsOnly,
               ],
               decoration: _field('Servings'),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              DietaryDisclaimer.createNote,
+              style: AppTextStyles.bodySmall,
             ),
             const SizedBox(height: 10),
             TextFormField(

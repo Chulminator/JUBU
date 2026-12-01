@@ -116,6 +116,17 @@ service cloud.firestore {
         && resource.data.uid == request.auth.uid;
     }
 
+    // User-submitted reports (moderation inbox). Create only; no public read.
+    match /reports/{reportId} {
+      allow read: if false;
+      allow create: if signedIn()
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.keys().hasAll([
+          'reporterId', 'targetUid', 'recipeId', 'reason', 'note', 'createdAt'
+        ]);
+      allow update, delete: if false;
+    }
+
     // 1:1 chats. Participants can read/write their chat and messages.
     match /chats/{chatId} {
       function isParticipant() {

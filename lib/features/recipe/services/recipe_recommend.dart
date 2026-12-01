@@ -1,9 +1,63 @@
+import 'dart:math';
+
 import '../models/recipe_model.dart';
 
-/// Home ranking: preferred cuisine names against recipe hashtags.
+/// Friends (home) tab: roughly half following / half discovery, **no fixed order**.
+///
+/// Each next card is picked at random from whichever pools still have items
+/// (equal chance when both are non-empty). Refresh reshuffles. Discovery
+/// ranking itself is still a placeholder (PROJECT_SPEC §7).
+List<RecipeModel> buildFriendsHomeFeed({
+  required List<RecipeModel> recipes,
+  required List<String> followingUids,
+  required List<String> preferredCuisines,
+  Set<String> blockedUids = const <String>{},
+  Random? random,
+}) {
+  final Random rng = random ?? Random();
+  final Set<String> following = followingUids.toSet();
+  final List<RecipeModel> visible = recipes
+      .where((RecipeModel r) => !blockedUids.contains(r.authorId))
+      .toList(growable: false);
+
+  final List<RecipeModel> followQueue = visible
+      .where((RecipeModel r) => following.contains(r.authorId))
+      .toList()
+    ..shuffle(rng);
+
+  final List<RecipeModel> discoverQueue = recommendRecipes(
+    recipes: visible
+        .where((RecipeModel r) => !following.contains(r.authorId))
+        .toList(growable: false),
+    preferredCuisines: preferredCuisines,
+  )..shuffle(rng);
+
+  final List<RecipeModel> mixed = <RecipeModel>[];
+  int fi = 0;
+  int di = 0;
+  while (fi < followQueue.length || di < discoverQueue.length) {
+    final bool hasFollow = fi < followQueue.length;
+    final bool hasDiscover = di < discoverQueue.length;
+    if (hasFollow && hasDiscover) {
+      if (rng.nextBool()) {
+        mixed.add(followQueue[fi++]);
+      } else {
+        mixed.add(discoverQueue[di++]);
+      }
+    } else if (hasFollow) {
+      mixed.add(followQueue[fi++]);
+    } else {
+      mixed.add(discoverQueue[di++]);
+    }
+  }
+  return mixed;
+}
+
+/// Discovery ranking: preferred cuisine names against recipe hashtags.
 ///
 /// Close spellings count (`korea` and `korean`). Recipes with no close tag
 /// stay in the list, after the matches, newest first.
+/// Placeholder — full personalization is PROJECT_SPEC §7.
 List<RecipeModel> recommendRecipes({
   required List<RecipeModel> recipes,
   required List<String> preferredCuisines,

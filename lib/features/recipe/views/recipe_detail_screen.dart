@@ -11,8 +11,11 @@ import '../../auth/providers/user_provider.dart';
 import '../../auth/views/title_badge_unlock_screen.dart';
 import '../../cooking_mode/views/cooking_mode_screen.dart';
 import '../../messages/views/messages_screen.dart';
+import '../../moderation/views/moderation_actions.dart';
 import 'cook_profile_screen.dart';
 import 'create_recipe_screen.dart';
+import 'dietary_guide_screen.dart';
+import '../models/dietary_flags.dart';
 import '../models/recipe_model.dart';
 import '../services/recipe_service.dart';
 
@@ -68,6 +71,31 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
     return uid != null &&
         uid.isNotEmpty &&
         uid == _recipe.authorId;
+  }
+
+  String _timeDifficultyLine(RecipeModel recipe) {
+    final int prep = recipe.prepTimeMinutes;
+    final int cook = recipe.cookTimeMinutes > 0
+        ? recipe.cookTimeMinutes
+        : recipe.cookingTimeMinutes;
+    final StringBuffer buf = StringBuffer();
+    if (prep > 0) {
+      buf.write('Prep ${prep}m');
+    }
+    if (cook > 0) {
+      if (buf.isNotEmpty) {
+        buf.write(' · ');
+      }
+      buf.write('Cook ${cook}m');
+    }
+    if (buf.isEmpty) {
+      buf.write('${recipe.cookingTimeMinutes} min');
+    }
+    buf.write(' · ${recipe.difficulty.label}');
+    if (recipe.remixCount > 0) {
+      buf.write(' · ${recipe.remixCount} versions');
+    }
+    return buf.toString();
   }
 
   Future<void> _openEdit() async {
@@ -182,7 +210,24 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
                     )
                   : const Icon(Icons.delete_outline),
             ),
-          ],
+          ] else if (recipe.authorId.trim().isNotEmpty)
+            IconButton(
+              tooltip: 'Report or block',
+              icon: const Icon(Icons.more_vert),
+              onPressed: () {
+                showModerationMenu(
+                  context,
+                  targetUid: recipe.authorId,
+                  recipeId: recipe.id,
+                  handle: recipe.username,
+                  onBlocked: () {
+                    if (mounted) {
+                      Navigator.of(context).pop();
+                    }
+                  },
+                );
+              },
+            ),
         ],
       ),
       body: ListView(
@@ -200,8 +245,7 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
           Text(recipe.title, style: AppTextStyles.title),
           const SizedBox(height: 6),
           Text(
-            '${recipe.cookingTimeMinutes} min'
-            '${recipe.remixCount > 0 ? ' · ${recipe.remixCount} versions' : ''}',
+            _timeDifficultyLine(recipe),
             style: AppTextStyles.bodySmall,
           ),
           if (recipe.parentRecipeId != null) ...<Widget>[
@@ -210,6 +254,51 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
               'Inspired by another cook on JUBU',
               style: AppTextStyles.bodySmall.copyWith(
                 color: AppColors.secondary,
+              ),
+            ),
+          ],
+          if (recipe.dietaryFlags.toDisplayLabels().isNotEmpty) ...<Widget>[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: recipe.dietaryFlags
+                  .toDisplayLabels()
+                  .map(
+                    (String label) => Chip(
+                      label: Text(label, style: AppTextStyles.bodySmall),
+                      backgroundColor: AppColors.secondaryLight,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: EdgeInsets.zero,
+                    ),
+                  )
+                  .toList(),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              DietaryDisclaimer.detailNote,
+              style: AppTextStyles.bodySmall.copyWith(
+                color: AppColors.textSecondary,
+                fontSize: 11,
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const DietaryGuideScreen(),
+                    ),
+                  );
+                },
+                child: const Text('Learn what tags mean'),
               ),
             ),
           ],
@@ -458,7 +547,7 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
                       ),
                     ),
                     child: const Text(
-                      'Cook your version',
+                      'Fork this recipe',
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,

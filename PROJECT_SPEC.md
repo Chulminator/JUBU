@@ -187,8 +187,55 @@ class RecipeModel {
 ---
 
 ## 6. Implementation Roadmap
-- **Phase 1-A (현재):** 뼈대 화면 UI & 더미 데이터 기반 완성 (Explore / Friends / My Log 3탭 피드, 사용자 설정 기반 자동 단위 변환 상세 화면)
-- **Phase 1-B:** 요리 모드 & 레시피 작성 폼 UI (단계별 전체화면 요리 모드, 새 레시피 및 요리 기록 작성 화면 CreateRecipeScreen)
-- **Phase 2:** 온보딩 및 Firebase 연동 (온보딩 화면, Google Auth, Firestore CRUD 연동)
-- **Phase 3:** 소셜 및 칭호 시스템 (팔로우 기반 Friends 피드, 활동별 칭호 해금 및 장착)
-- **Phase 4:** 리믹스 및 배포 최적화 (레시피 Fork 계보 관리, Cooking Mode 최적화)
+
+> **문서 역할:** 일상 구현 기록은 `CHANGELOG.md` / 사용법은 `PROJECT_MANUAL.md`가 최신이다.  
+> 이 SPEC은 제품·아키텍처 기준선이며, 아래 §6–§8을 기준으로 앞으로 맞춘다. (위 §3–§5 일부 예시는 초안이라 코드와 다를 수 있음 — 코드·MANUAL 우선.)
+
+### Done (요약, 2026-12 기준)
+- 하단 4탭: Friends(홈) / Explore / Messages / My Log + FAB 작성
+- Firebase Auth·Firestore·Storage·FCM(옵트인) / 팔로우 / 채팅 / 인앱·digest 알림
+- 레시피 CRUD, Cook your version, 별점 큐, Cooking Mode, 칭호 해금 + **휠 피커 장착**
+- Prep/Cook time, Difficulty, dietaryFlags 자동 감지 + Explore 필터 + 면책 가이드
+
+### Phases (원래 계획)
+- **Phase 1–3:** UI·Firebase·소셜/칭호 — 대부분 완료
+- **Phase 4:** 계보(Cook your version)는 있음. Remix 원탭은 제거됨. 배포·품질·추천 고도화 남음
+
+---
+
+## 7. Future — Recommendation algorithms (반드시 구현)
+
+지금 홈/검색의 “추천”은 **자리만 잡은 placeholder**다. 제품 차별화 전에 아래를 본 구현으로 교체해야 한다. 까먹지 말 것.
+
+### 7.1 Home (Friends 탭) 레시피 추천
+- **현재:** `lib/features/recipe/services/recipe_recommend.dart` — `preferredCuisines` ↔ hashtag Jaro–Winkler 정도 + 최신순. 팔로우 피드와 추천이 혼재된 단순 랭킹.
+- **앞으로 구현할 것:**
+  - 유저 취향(선호 요리, 조리 시간/난이도, dietary, 과거 조회·요리·별점) 기반 스코어링
+  - 팔로우한 사람 최신 글 vs “발견용 추천” 분리 정책 명확화
+  - Cold start / 데이터 부족 시 안전한 폴백
+  - (가능하면) 서버 또는 Cloud Function에서 배치·실시간 점수 — 클라이언트만의 임시 정렬을 넘기기
+
+### 7.2 Explore 검색 키워드(칩) 추천
+- **현재:** `ExploreDietarySuggestions.forUser` — dietary 칩 고정 목록(취향 훅만 연결).
+- **앞으로 구현할 것:**
+  - 유저 취향·최근 검색·자주 쓰는 태그·dietary 선호에 따라 **추천 키워드가 바뀌는** 알고리즘
+  - 인기/시즌/로컬 트렌드 키워드와 개인화 혼합
+  - 칩 = “추천 키워드”이지 전체 카탈로그 고정 UI가 아님 (이미 그렇게 설계해 둠)
+
+---
+
+## 8. Next backlog (우선 후보)
+
+1. **§7 추천 알고리즘** (홈 랭킹 + Explore 키워드) — 본체 보류. 믹스 골격만 있음
+2. ~~**Block / Report**~~ — blockedUids + reports, 프로필/상세 ⋯ 메뉴, Settings 차단 목록
+3. ~~**Friends 팔로잉+추천 믹스**~~ — buildFriendsHomeFeed (~3+3, 셔플, pull-to-refresh 재섞기)
+4. ~~**Privacy / Terms**~~ — Settings → LegalScreen (dietary 면책 연결)
+5. **Explore 필터 확장** (difficulty, prep/cook 시간 범위)
+6. **알림/푸시 운영** rules·functions 배포 점검, digest UX 다듬기
+7. **성능:** 피드 페이지네이션, 이미지 캐시, 검색 인덱스
+8. 상호 차단/메시지 수신 차단 강화 (선택)
+9. **(아이디어만)** 커스텀 칭호 생성 요청 — 유저가 원하는 칭호 신청 → 수동 승인. 지금은 구현하지 않음.
+
+## 9. Legacy roadmap notes
+- Phase 1-A/B, 2, 3 초안 목표였던 UI·Auth·팔로우·칭호는 앱에 반영됨
+- “원탭 Remix”는 제품 결정상 제거 → **Fork this recipe**으로 대체
