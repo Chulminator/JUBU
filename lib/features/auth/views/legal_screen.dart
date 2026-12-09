@@ -63,8 +63,9 @@ class LegalScreen extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             'You can block a cook or report a profile/post from their page or '
-            'a recipe. Blocks hide that cook from your feeds — recover anytime '
-            'via Settings → Blocked cooks, or Unblock on their profile. '
+            'a recipe. Blocks hide that cook from your feeds and stop '
+            'messages in both directions. Recover anytime via Settings → '
+            'Blocked cooks, or Unblock on their profile. '
             'Reports are stored for review, cannot be withdrawn in-app, and '
             'are not a guarantee of action.',
             style: AppTextStyles.bodySmall,

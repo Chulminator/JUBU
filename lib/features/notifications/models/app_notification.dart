@@ -71,6 +71,19 @@ class AppNotification {
       id == NotificationServiceIds.digestMessages ||
       id == NotificationServiceIds.digestFollows;
 
+  /// Message alerts from cooks this user has blocked.
+  bool isHiddenByBlock(Set<String> blockedUids) {
+    if (type != NotificationType.message || blockedUids.isEmpty) {
+      return false;
+    }
+    final List<String> ids =
+        actorIds.isEmpty ? <String>[actorId] : actorIds;
+    if (ids.isEmpty) {
+      return false;
+    }
+    return ids.every(blockedUids.contains);
+  }
+
   factory AppNotification.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> doc,
   ) {

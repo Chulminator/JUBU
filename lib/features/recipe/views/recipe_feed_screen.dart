@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
+import '../../../core/widgets/jubu_logo.dart';
 import '../../auth/models/user_model.dart';
 import '../../auth/providers/user_provider.dart';
 import '../../auth/services/auth_service.dart';
@@ -21,6 +22,7 @@ import '../../debug/views/debug_hub_screen.dart';
 import '../../moderation/views/blocked_users_screen.dart';
 import '../../messages/services/message_service.dart';
 import '../../messages/views/messages_screen.dart';
+import '../../notifications/models/app_notification.dart';
 import '../../notifications/services/notification_service.dart';
 import '../../notifications/views/notifications_screen.dart';
 import '../models/dietary_flags.dart';
@@ -52,9 +54,9 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
   bool _useMock = false;
   bool _seedAttempted = false;
   bool _seedCleanupAttempted = false;
-  int _unreadChats = 0;
+  List<ChatThreadSummary> _inbox = const <ChatThreadSummary>[];
   String? _unreadListenUid;
-  StreamSubscription<int>? _unreadSub;
+  StreamSubscription<List<ChatThreadSummary>>? _unreadSub;
   int _homeMixNonce = 0;
   String _homeMixKey = '';
   List<RecipeModel> _homeMixCache = const <RecipeModel>[];
@@ -142,15 +144,15 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
     _unreadListenUid = uid;
     _unreadSub?.cancel();
     if (uid.isEmpty) {
-      _unreadChats = 0;
+      _inbox = const <ChatThreadSummary>[];
       return;
     }
-    _unreadSub = MessageService.instance.watchUnreadCount(uid).listen(
-      (int count) {
-        if (!mounted || _unreadChats == count) {
+    _unreadSub = MessageService.instance.watchInbox(uid).listen(
+      (List<ChatThreadSummary> list) {
+        if (!mounted) {
           return;
         }
-        setState(() => _unreadChats = count);
+        setState(() => _inbox = list);
       },
     );
   }
@@ -236,6 +238,12 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
     final photoUrl =
         context.watch<UserProvider>().currentUser.photoUrl.trim();
     _listenForUnreadChats(myUid);
+    final int unreadChats = _inbox
+        .where(
+          (ChatThreadSummary thread) =>
+              thread.unread && !blocked.contains(thread.peerId),
+        )
+        .length;
 
     return DefaultTabController(
       length: 4,
@@ -250,17 +258,25 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
           // Balance the two action icons so "JUBU" sits visually centered.
           leadingWidth: 96,
           leading: const SizedBox.shrink(),
-          title: Text(
-            'JUBU',
-            style: AppTextStyles.title.copyWith(color: AppColors.onPrimary),
-          ),
+          toolbarHeight: 72,
+          title: const JubuLogo.still(height: 52),
           actions: <Widget>[
-            StreamBuilder<int>(
+            StreamBuilder<List<AppNotification>>(
               stream: myUid.isEmpty
-                  ? Stream<int>.value(0)
-                  : NotificationService.instance.watchUnreadCount(myUid),
-              builder: (BuildContext context, AsyncSnapshot<int> snap) {
-                final int unread = snap.data ?? 0;
+                  ? Stream<List<AppNotification>>.value(
+                      const <AppNotification>[],
+                    )
+                  : NotificationService.instance.watchNotifications(myUid),
+              builder: (
+                BuildContext context,
+                AsyncSnapshot<List<AppNotification>> snap,
+              ) {
+                final int unread = (snap.data ?? const <AppNotification>[])
+                    .where(
+                      (AppNotification n) =>
+                          !n.read && !n.isHiddenByBlock(blocked),
+                    )
+                    .length;
                 return IconButton(
                   tooltip: 'Notifications',
                   onPressed: () {
@@ -347,9 +363,9 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
                     const Tab(icon: Icon(Icons.search)),
                     Tab(
                       icon: Badge(
-                        isLabelVisible: _unreadChats > 0,
+                        isLabelVisible: unreadChats > 0,
                         label: Text(
-                          _unreadChats > 9 ? '9+' : '$_unreadChats',
+                          unreadChats > 9 ? '9+' : '$unreadChats',
                           style: const TextStyle(fontSize: 10),
                         ),
                         child: const Icon(Icons.chat_bubble_outline),

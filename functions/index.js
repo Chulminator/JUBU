@@ -6,8 +6,10 @@ const {getMessaging} = require("firebase-admin/messaging");
 initializeApp();
 
 /**
- * Digests upsert the same docs (digest_messages / digest_follows).
- * Use collapseKey so the lock screen shows one updating banner per type.
+ * Bell rows are digest_messages and digest_follows. Each new message or
+ * follow rewrites that one doc, and this sends one updating lock-screen
+ * banner per type. No push unless that user turned Push notifications on.
+ * Pending-rating rows are ignored.
  */
 exports.sendPushOnNotification = onDocumentWritten(
   "users/{userId}/notifications/{notifId}",

@@ -55,7 +55,7 @@ class NotificationsScreen extends StatelessWidget {
         );
         return;
       case NotificationType.message:
-        if (n.isDigest && n.count > 1) {
+        if (n.isDigest) {
           await Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => Scaffold(
@@ -199,7 +199,16 @@ class NotificationsScreen extends StatelessWidget {
               child: CircularProgressIndicator(color: AppColors.primary),
             );
           }
-          final List<AppNotification> list = snapshot.data!;
+          final Set<String> blocked = context
+              .watch<UserProvider>()
+              .currentUser
+              .blockedUids
+              .toSet();
+          final List<AppNotification> list = snapshot.data!
+              .where(
+                (AppNotification n) => !n.isHiddenByBlock(blocked),
+              )
+              .toList(growable: false);
           if (list.isEmpty) {
             return Center(
               child: Text(

@@ -442,7 +442,8 @@ Blaze 요금제 + Android에서 알림 권한 허용 필요.
 - [ ] Firestore 커서 페이지네이션·검색 인덱스 (데이터 커지면)
 
 **Block/Report 사용:** 남의 레시피·프로필 AppBar **⋯** → Report 또는 Block. Settings → Blocked cooks에서 Unblock.  
-`firestore.rules`의 `reports` 규칙 **Publish** 필요.
+차단하면 그 사람 글이 피드에서 빠지고, **양쪽 모두 메시지를 보낼 수 없다.** 채팅 입력창은 “You can't message this cook.” 받은 편지함·벨에서도 그 사람 메시지는 숨긴다. Unblock하면 다시 보낼 수 있다.  
+`firestore.rules`의 `reports`와 **채팅 차단 규칙**을 Publish해야 실제로 거절된다.
 
 ---
 

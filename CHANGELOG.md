@@ -11,6 +11,116 @@ JUBU 작업 이력입니다. **최신 항목이 위에** 오도록 적습니다.
 
 ---
 
+## [2026-12-09 15:40] [fix] Stop the logo from blanking the screen
+
+- **생성/수정된 파일**
+  - `lib/core/widgets/jubu_logo.dart`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - GIF 프레임을 직접 버리고 있던 재생기를 제거. Flutter 이미지 위젯이 한 번(3.25초) 재생한 뒤 PNG로 바꾼다.
+  - Pixel API 35 가상 기기는 다음 부팅부터 GPU host를 쓴다.
+
+## [2026-12-09 15:10] [chore] Publish rules and the push function
+
+- **생성/수정된 파일**
+  - `.firebaserc`
+  - `functions/package.json`
+  - `functions/.gitignore`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - `jubu-9d725`에 Firestore 규칙을 배포했다. 푸시 함수 `sendPushOnNotification`은 Node.js 22로 us-central1에 올라갔다.
+  - 잠금 화면 알림은 앱 설정 Push notifications가 켜져 있고, 폰에 알림 권한이 있을 때 나온다.
+
+## [2026-12-09 15:00] [feat] One bell line each for messages and follows
+
+- **생성/수정된 파일**
+  - `lib/features/notifications/services/notification_service.dart`
+  - `lib/features/notifications/views/notifications_screen.dart`
+  - `firestore.rules`
+  - `functions/index.js`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 메시지는 `digest_messages` 한 줄, 팔로우는 `digest_follows` 한 줄. 읽기 전까지 “@emily and 2 others …”로 갱신되고, 읽은 뒤 다음 알림은 새로 시작한다.
+  - 그 줄을 누르면 메시지 목록 또는 팔로워 목록으로 간다. 별점 대기는 레시피마다 한 줄.
+  - 잠금 화면 푸시는 그 줄이 갱신될 때, 설정이 켜져 있고 Function이 배포된 경우에만 나간다.
+
+## [2026-12-09 13:50] [feat] Block closes messages both ways
+
+- **생성/수정된 파일**
+  - `lib/features/messages/services/message_service.dart`
+  - `lib/features/messages/views/messages_screen.dart`
+  - `lib/features/notifications/models/app_notification.dart`
+  - `lib/features/notifications/views/notifications_screen.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/recipe/views/recipe_detail_screen.dart`
+  - `lib/features/recipe/views/cook_profile_screen.dart`
+  - `lib/features/moderation/views/moderation_actions.dart`
+  - `lib/features/auth/views/legal_screen.dart`
+  - `lib/features/auth/models/user_model.dart`
+  - `firestore.rules`
+  - `PROJECT_SPEC.md`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 어느 쪽이든 차단하면 메시지 전송과 메시지 알림이 막힌다. 받은 편지함과 벨에서는 내가 차단한 사람의 메시지가 빠진다.
+
+## [2026-12-09 13:35] [fix] Stop the logo GIF from blacking out the screen
+
+- **생성/수정된 파일**
+  - `lib/core/widgets/jubu_logo.dart`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - GIF 프레임을 화면에서 빼기 전에 버리던 것을 고침. 한 번 재생 후 PNG로 바뀌는 동작은 유지.
+
+## [2026-12-09 13:10] [fix] Play the login logo GIF once
+
+- **생성/수정된 파일**
+  - `lib/core/widgets/jubu_logo.dart`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 로그인 GIF는 한 번만 재생하고, 끝나면 정지 PNG 로고로 바뀐다.
+
+## [2026-12-09 11:30] [fix] Keep the ladle swing inside the logo
+
+- **생성/수정된 파일**
+  - `lib/core/widgets/jubu_logo.dart`
+  - `lib/features/auth/views/login_screen.dart`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - GIF는 국자가 위로 올라가는 프레임까지 포함. 로그인 로고는 화면 너비의 84%로 조금 줄임.
+  - 정지 PNG는 손잡이 끝이 깎이지 않게 여백을 조금 남김.
+
+## [2026-12-09 11:25] [fix] Enlarge logo by cropping transparent margin
+
+- **생성/수정된 파일**
+  - `lib/core/widgets/jubu_logo.dart`
+  - `lib/features/auth/views/login_screen.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 1920×1080 여백을 자르고 글자만 키움. 로그인·홈 AppBar 모두 확대.
+
+## [2026-12-09 11:20] [fix] Logo transparent background
+
+- **생성/수정된 파일**
+  - `lib/core/widgets/jubu_logo.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - PNG/GIF 뒤에 깔았던 검은 판 제거. 에셋 투명 배경 그대로 표시.
+
+## [2026-12-09 10:35] [step] JUBU wordmark on login and home
+
+- **생성/수정된 파일**
+  - `pubspec.yaml`
+  - `lib/core/widgets/jubu_logo.dart`
+  - `lib/features/auth/views/login_screen.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 로그인: `logo/jubu-gif.gif`. 홈 AppBar: `logo/jubu-start.png`.
+  - 에셋 배경이 검정이라 검은 판 위에 표시.
+
 ## [2026-12-01 18:30] [fix] Home badge placement, Explore bold meta, seed upsert
 
 - **생성/수정된 파일**

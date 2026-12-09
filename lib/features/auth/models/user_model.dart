@@ -43,7 +43,7 @@ class UserModel {
   /// People who follow this user.
   final List<String> followerUids;
 
-  /// Cooks this user has blocked (hidden from feeds).
+  /// Cooks this user has blocked (hidden from feeds, messages closed).
   final List<String> blockedUids;
 
   /// Recipe ids waiting for a post-cook rating (persisted on the account).

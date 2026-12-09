@@ -47,8 +47,18 @@ class MessagesScreen extends StatelessWidget {
           );
         }
 
+        final Set<String> blocked = context
+            .watch<UserProvider>()
+            .currentUser
+            .blockedUids
+            .toSet();
         final List<ChatThreadSummary> threads =
-            snapshot.data ?? const <ChatThreadSummary>[];
+            (snapshot.data ?? const <ChatThreadSummary>[])
+                .where(
+                  (ChatThreadSummary thread) =>
+                      !blocked.contains(thread.peerId),
+                )
+                .toList(growable: false);
 
         if (threads.isEmpty) {
           return Center(
@@ -141,6 +151,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   final TextEditingController _input = TextEditingController();
   final ScrollController _scroll = ScrollController();
   bool _sending = false;
+  bool _closed = false;
   String? _sendError;
   String? _markedMessageId;
 
@@ -150,7 +161,19 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     final String? myUid = FirebaseAuth.instance.currentUser?.uid;
     if (myUid != null) {
       MessageService.instance.markRead(myUid: myUid, peerId: widget.peerId);
+      _loadBlock(myUid);
     }
+  }
+
+  Future<void> _loadBlock(String myUid) async {
+    final bool closed = await MessageService.instance.isMessagingClosed(
+      myUid: myUid,
+      peerId: widget.peerId,
+    );
+    if (!mounted) {
+      return;
+    }
+    setState(() => _closed = closed);
   }
 
   @override
@@ -193,6 +216,34 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         text: text,
       );
       _input.clear();
+    } on MessageNotAllowed {
+      if (mounted) {
+        setState(() {
+          _closed = true;
+          _sendError = "You can't message this cook.";
+        });
+      }
+    } on FirebaseException catch (e) {
+      if (!mounted) {
+        return;
+      }
+      if (e.code == 'permission-denied') {
+        final bool closed = await MessageService.instance.isMessagingClosed(
+          myUid: myUid,
+          peerId: widget.peerId,
+        );
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _closed = closed;
+          _sendError = closed
+              ? "You can't message this cook."
+              : 'Could not send. Publish chats rules.\n$e';
+        });
+      } else {
+        setState(() => _sendError = 'Could not send. Publish chats rules.\n$e');
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _sendError = 'Could not send. Publish chats rules.\n$e');
@@ -352,7 +403,17 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
             top: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-              child: Row(
+              child: _closed ||
+                      context.watch<UserProvider>().isBlocked(widget.peerId)
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Text(
+                        "You can't message this cook.",
+                        textAlign: TextAlign.center,
+                        style: AppTextStyles.bodySmall,
+                      ),
+                    )
+                  : Row(
                 children: <Widget>[
                   Expanded(
                     child: TextField(

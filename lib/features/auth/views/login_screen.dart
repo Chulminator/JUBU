@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
+import '../../../core/widgets/jubu_logo.dart';
 import '../services/auth_service.dart';
 
 /// First entry: Sign in, Sign up, or proceed as guest.
@@ -103,14 +104,10 @@ class _LoginScreenState extends State<LoginScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               const Spacer(flex: 2),
-              Text(
-                'JUBU',
-                textAlign: TextAlign.center,
-                style: AppTextStyles.title.copyWith(
-                  fontSize: 48,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.primary,
-                  letterSpacing: 1.2,
+              const Center(
+                child: FractionallySizedBox(
+                  widthFactor: 0.84,
+                  child: JubuLogo.animated(height: 200),
                 ),
               ),
               const SizedBox(height: 16),

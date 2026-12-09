@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../auth/models/user_model.dart';
+import '../../auth/services/user_service.dart';
 import '../../notifications/services/notification_service.dart';
 
 /// One chat message in a thread.
@@ -50,6 +52,11 @@ class ChatThreadSummary {
   final String lastMessage;
   final DateTime updatedAt;
   final bool unread;
+}
+
+/// Either cook has blocked the other, so a message must not be sent.
+class MessageNotAllowed implements Exception {
+  const MessageNotAllowed();
 }
 
 /// Firestore chats: `chats/{chatId}` + `messages` subcollection.
@@ -280,6 +287,30 @@ class MessageService {
     } catch (_) {}
   }
 
+  /// True when either person has blocked the other.
+  Future<bool> isMessagingClosed({
+    required String myUid,
+    required String peerId,
+  }) async {
+    if (myUid.isEmpty || peerId.isEmpty || myUid == peerId) {
+      return true;
+    }
+    try {
+      final List<UserModel?> people = await Future.wait(<Future<UserModel?>>[
+        UserService.instance.fetch(myUid),
+        UserService.instance.fetch(peerId),
+      ]);
+      final bool iBlocked =
+          people[0]?.blockedUids.contains(peerId) ?? false;
+      final bool theyBlocked =
+          people[1]?.blockedUids.contains(myUid) ?? false;
+      return iBlocked || theyBlocked;
+    } catch (_) {
+      // Rules still reject the write if a block exists.
+      return false;
+    }
+  }
+
   /// Creates/updates the chat doc and appends a message.
   Future<void> sendMessage({
     required String myUid,
@@ -291,6 +322,9 @@ class MessageService {
     final String clean = text.trim();
     if (clean.isEmpty || myUid.isEmpty || peerId.isEmpty) {
       return;
+    }
+    if (await isMessagingClosed(myUid: myUid, peerId: peerId)) {
+      throw const MessageNotAllowed();
     }
     final String chatId = chatIdFor(myUid, peerId);
     final DocumentReference<Map<String, dynamic>> chatRef = _chats.doc(chatId);

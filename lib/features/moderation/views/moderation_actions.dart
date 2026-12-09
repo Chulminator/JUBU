@@ -92,8 +92,9 @@ Future<void> showModerationMenu(
                     return AlertDialog(
                       title: Text('Block $label?'),
                       content: const Text(
-                        'Their recipes will disappear from your feeds. '
-                        'You will also unfollow them if you were following.',
+                        'Their recipes leave your feeds, and neither of you '
+                        'can message the other. You will also unfollow them '
+                        'if you were following.',
                       ),
                       actions: <Widget>[
                         TextButton(

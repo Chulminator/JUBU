@@ -9,6 +9,21 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    // Either person has blocked the other.
+    function hasBlocked(blockerId, targetId) {
+      return exists(userPath(blockerId))
+        && get(userPath(blockerId)).data.keys().hasAny(['blockedUids'])
+        && targetId in get(userPath(blockerId)).data.blockedUids;
+    }
+
+    function messagingClosed(uidA, uidB) {
+      return hasBlocked(uidA, uidB) || hasBlocked(uidB, uidA);
+    }
+
     // Read: any signed-in user.
     // Create: authorId must be the signed-in uid.
     // Update: author may edit fully; anyone signed-in may change only rating fields.
@@ -72,7 +87,12 @@ service cloud.firestore {
           return request.auth.uid in request.resource.data.actorIds;
         }
 
-        allow read: if isOwner(userId);
+        // The sender reads the digest row so they can append their name.
+        allow read: if isOwner(userId)
+          || (
+            signedIn()
+            && notifId in ['digest_messages', 'digest_follows']
+          );
         allow delete: if isOwner(userId);
         allow update: if (
           isOwner(userId)
@@ -85,6 +105,10 @@ service cloud.firestore {
           && resource.data.type in ['follow', 'message']
           && request.resource.data.type == resource.data.type
           && actorInDigest()
+          && (
+            resource.data.type != 'message'
+            || !messagingClosed(request.auth.uid, userId)
+          )
         );
         allow create: if signedIn()
           && request.resource.data.actorId == request.auth.uid
@@ -96,6 +120,10 @@ service cloud.firestore {
               userId != request.auth.uid
               && isDigestType()
               && actorInDigest()
+              && (
+                request.resource.data.type != 'message'
+                || !messagingClosed(request.auth.uid, userId)
+              )
             )
             || (
               isOwner(userId)
@@ -140,17 +168,35 @@ service cloud.firestore {
       }
 
       allow read: if isParticipant();
-      allow create: if isParticipantOnCreate();
+      allow create: if isParticipantOnCreate()
+        && !messagingClosed(
+          request.resource.data.participantIds[0],
+          request.resource.data.participantIds[1]
+        );
       allow update: if isParticipant()
-        && request.resource.data.participantIds == resource.data.participantIds;
+        && request.resource.data.participantIds == resource.data.participantIds
+        && (
+          !messagingClosed(
+            resource.data.participantIds[0],
+            resource.data.participantIds[1]
+          )
+          || request.resource.data.diff(resource.data)
+              .affectedKeys()
+              .hasOnly(['unreadBy', 'seenBy'])
+        );
       allow delete: if false;
 
       match /messages/{messageId} {
+        function chatParticipants() {
+          return get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds;
+        }
+
         allow read: if signedIn()
-          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds;
+          && request.auth.uid in chatParticipants();
         allow create: if signedIn()
-          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds
-          && request.resource.data.senderId == request.auth.uid;
+          && request.auth.uid in chatParticipants()
+          && request.resource.data.senderId == request.auth.uid
+          && !messagingClosed(chatParticipants()[0], chatParticipants()[1]);
         allow update, delete: if false;
       }
     }

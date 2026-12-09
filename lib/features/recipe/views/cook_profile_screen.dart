@@ -172,8 +172,8 @@ class _CookProfileScreenState extends State<CookProfileScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: <Widget>[
                           Text(
-                            'You blocked this cook. Unblock to see their posts '
-                            'in your feeds again.',
+                            'You blocked this cook. Their posts stay out of '
+                            'your feeds, and messages are off until you unblock.',
                             style: AppTextStyles.bodySmall,
                           ),
                           const SizedBox(height: 10),

@@ -350,6 +350,15 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
                 return const SizedBox.shrink();
               }
               final bool following = users.isFollowing(recipe.authorId);
+              if (users.isBlocked(recipe.authorId)) {
+                return Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'You blocked this cook. Unblock them to follow or message.',
+                    style: AppTextStyles.bodySmall,
+                  ),
+                );
+              }
               return Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Row(
@@ -392,23 +401,23 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
                     ),
                     const SizedBox(width: 8),
                     OutlinedButton.icon(
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => ChatThreadScreen(
-                              peerName: recipe.username,
-                              peerId: recipe.authorId,
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => ChatThreadScreen(
+                                peerName: recipe.username,
+                                peerId: recipe.authorId,
+                              ),
                             ),
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                      label: const Text('Message'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.primary,
-                        side: const BorderSide(color: AppColors.primary),
+                          );
+                        },
+                        icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                        label: const Text('Message'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.primary,
+                          side: const BorderSide(color: AppColors.primary),
+                        ),
                       ),
-                    ),
                   ],
                 ),
               );
