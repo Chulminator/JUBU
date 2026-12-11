@@ -194,7 +194,7 @@ class RecipeModel {
 ### Done (요약, 2026-12 기준)
 - 하단 4탭: Friends(홈) / Explore / Messages / My Log + FAB 작성
 - Firebase Auth·Firestore·Storage·FCM(옵트인) / 팔로우 / 채팅 / 인앱·digest 알림
-- 레시피 CRUD, Cook your version, 별점 큐, Cooking Mode, 칭호 해금 + **휠 피커 장착**
+- 레시피 CRUD, Cook your version(포크는 기본 비공개), Private/Public, 별점 큐, Cooking Mode, 칭호 해금 + **휠 피커 장착**
 - Prep/Cook time, Difficulty, dietaryFlags 자동 감지 + Explore 필터 + 면책 가이드
 
 ### Phases (원래 계획)
@@ -208,7 +208,7 @@ class RecipeModel {
 지금 홈/검색의 “추천”은 **자리만 잡은 placeholder**다. 제품 차별화 전에 아래를 본 구현으로 교체해야 한다. 까먹지 말 것.
 
 ### 7.1 Home (Friends 탭) 레시피 추천
-- **현재:** `lib/features/recipe/services/recipe_recommend.dart` — `preferredCuisines` ↔ hashtag Jaro–Winkler 정도 + 최신순. 팔로우 피드와 추천이 혼재된 단순 랭킹.
+- **현재:** `lib/features/recipe/services/recipe_recommend.dart` — 취향에 맞는 글은 앞, Nut-free·Seafood-free처럼 피하는 글은 뒤. 그룹 안 순서는 그대로. 점수 랭킹은 아직 없음.
 - **앞으로 구현할 것:**
   - 유저 취향(선호 요리, 조리 시간/난이도, dietary, 과거 조회·요리·별점) 기반 스코어링
   - 팔로우한 사람 최신 글 vs “발견용 추천” 분리 정책 명확화

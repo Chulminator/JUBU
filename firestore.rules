@@ -73,9 +73,29 @@ service cloud.firestore {
           );
       }
 
+      function followingUidsBefore() {
+        return resource.data.keys().hasAny(['followingUids'])
+          ? resource.data.followingUids
+          : [];
+      }
+
+      // Block may remove only your own id from their following list.
+      function onlySelfOffFollowingList() {
+        return signedIn()
+          && request.resource.data.diff(resource.data)
+              .affectedKeys()
+              .hasOnly(['followingUids'])
+          && request.auth.uid in followingUidsBefore()
+          && !(request.auth.uid in request.resource.data.followingUids)
+          && request.resource.data.followingUids.size()
+              == followingUidsBefore().size() - 1;
+      }
+
       allow read: if signedIn();
       allow create, delete: if isOwner(userId);
-      allow update: if isOwner(userId) || onlySelfOnFollowerList();
+      allow update: if isOwner(userId)
+        || onlySelfOnFollowerList()
+        || onlySelfOffFollowingList();
 
       // In-app inbox. Digests: one unread row for messages, one for follows.
       match /notifications/{notifId} {
@@ -96,9 +116,13 @@ service cloud.firestore {
         allow delete: if isOwner(userId);
         allow update: if (
           isOwner(userId)
-          && request.resource.data.diff(resource.data)
-              .affectedKeys()
-              .hasOnly(['read'])
+          && request.resource.data.type == resource.data.type
+          && (
+            request.resource.data.diff(resource.data)
+                .affectedKeys()
+                .hasOnly(['read'])
+            || resource.data.type == 'message'
+          )
         ) || (
           signedIn()
           && userId != request.auth.uid

@@ -15,6 +15,7 @@ class UserProvider extends ChangeNotifier {
   }
 
   StreamSubscription<User?>? _authSub;
+  StreamSubscription<UserModel?>? _followSub;
   int _generation = 0;
 
   UserModel _currentUser = UserModel(
@@ -38,12 +39,38 @@ class UserProvider extends ChangeNotifier {
   bool isFollowing(String authorId) =>
       _currentUser.followingUids.contains(authorId);
 
+  /// Clears a follow that exists on only one of the two lists.
+  Future<void> alignFollowLink(String authorId) async {
+    if (authorId.isEmpty ||
+        authorId == _currentUser.uid ||
+        _currentUser.uid.isEmpty) {
+      return;
+    }
+    try {
+      final UserModel? updated = await UserService.instance.alignFollowLink(
+        myUid: _currentUser.uid,
+        targetUid: authorId,
+      );
+      if (updated == null ||
+          (_sameIds(updated.followingUids, _currentUser.followingUids) &&
+              _sameIds(updated.followerUids, _currentUser.followerUids))) {
+        return;
+      }
+      _currentUser = _currentUser.copyWith(
+        followingUids: updated.followingUids,
+        followerUids: updated.followerUids,
+      );
+      notifyListeners();
+    } catch (_) {}
+  }
+
   bool isBlocked(String authorId) =>
       _currentUser.blockedUids.contains(authorId);
 
   @override
   void dispose() {
     _authSub?.cancel();
+    _followSub?.cancel();
     super.dispose();
   }
 
@@ -55,6 +82,8 @@ class UserProvider extends ChangeNotifier {
     final int generation = ++_generation;
     loadError = null;
     if (firebaseUser == null) {
+      _followSub?.cancel();
+      _followSub = null;
       _readyUid = null;
       _profileMissing = false;
       notifyListeners();
@@ -86,6 +115,7 @@ class UserProvider extends ChangeNotifier {
         return;
       }
       _readyUid = firebaseUser.uid;
+      _listenFollowLists(firebaseUser.uid);
       // Register FCM token (push still opt-in via Settings).
       // ignore: unawaited_futures
       PushMessagingService.instance.startForUser(firebaseUser.uid);
@@ -216,7 +246,7 @@ class UserProvider extends ChangeNotifier {
     );
   }
 
-  /// Block a cook: hide their posts and unfollow if needed.
+  /// Block a cook: hide their posts, close messages, and drop follows both ways.
   Future<bool> blockUser(String authorId) async {
     if (authorId.isEmpty ||
         authorId == _currentUser.uid ||
@@ -226,15 +256,53 @@ class UserProvider extends ChangeNotifier {
     if (_currentUser.blockedUids.contains(authorId)) {
       return true;
     }
-    if (_currentUser.followingUids.contains(authorId)) {
-      final bool unfollowed = await toggleFollow(authorId);
-      if (!unfollowed) {
-        return false;
-      }
+    try {
+      final UserModel updated =
+          await UserService.instance.clearFollowLinksForBlock(
+        myUid: _currentUser.uid,
+        targetUid: authorId,
+      );
+      _currentUser = _currentUser.copyWith(
+        followingUids: updated.followingUids,
+        followerUids: updated.followerUids,
+      );
+      notifyListeners();
+    } catch (_) {
+      return false;
     }
     return updatePreferences(
       blockedUids: <String>[..._currentUser.blockedUids, authorId],
     );
+  }
+
+  void _listenFollowLists(String uid) {
+    _followSub?.cancel();
+    _followSub = UserService.instance.watch(uid).listen((UserModel? remote) {
+      if (remote == null || remote.uid != _currentUser.uid) {
+        return;
+      }
+      if (_sameIds(remote.followerUids, _currentUser.followerUids) &&
+          _sameIds(remote.followingUids, _currentUser.followingUids)) {
+        return;
+      }
+      _currentUser = _currentUser.copyWith(
+        followerUids: List<String>.from(remote.followerUids),
+        followingUids: List<String>.from(remote.followingUids),
+      );
+      notifyListeners();
+    });
+  }
+
+  bool _sameIds(List<String> a, List<String> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) {
+        return false;
+      }
+    }
+    return true;
   }
 
   Future<bool> unblockUser(String authorId) async {

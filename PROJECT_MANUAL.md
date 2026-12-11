@@ -140,7 +140,7 @@ flutter run -d chrome --web-port=7357
 **온보딩에서 설정하는 것**
 1. **Username** — 고유 핸들 (`@username`). 3–20자, 영문·숫자·밑줄. 남이 쓰면 저장 안 됨
 2. **Measurement units** — **Metric** (g, ml) vs **Imperial** (oz, cup) 카드 선택
-3. **Preferred cuisines** — Korean / Fusion / Western / Quick Meal 등 `FilterChip` 다중 선택
+3. **Food preferences** — 칩은 약 세 줄. Korean, Chinese, Italian, Indian, Mexican, Vegetarian, Vegan, Nut-free, Seafood-free. 그 밖에는 입력해서 추가
 4. **Start JUBU** — Firestore 저장 + `AuthService.completeOnboarding()` → 피드
 
 **피드에서 다시 바꾸기**
@@ -167,8 +167,8 @@ AppBar의 시험관/자 **임시 토글은 제거**되었습니다. 단위는 �
 
 | 아이콘 | 탭 | 무엇을 보나요? |
 |--------|----|----------------|
-| 집 | Friends (홈) | 팔로잉+추천 **랜덤 믹스** + **페이지네이션**. 카드: 사진·제목·**Prep/Cook·난이도**·별점/칭호/@·설명·`#tags` |
-| 돋보기 | Explore | 검색 + 시간/dietary 필터 + **당기면 섞기** + **아래로 스크롤 시 다음 21장** + 사진 아래 `시간·난이도` |
+| 집 | Friends (홈) | 팔로잉+추천 **랜덤 믹스** + **Food preferences로 앞/뒤** + **페이지네이션**. 카드: 사진·제목·**Prep/Cook·난이도**·별점/칭호/@·설명·`#tags` |
+| 돋보기 | Explore | 검색 + 시간/dietary 필터 + **공개 글만** + **취향에 맞으면 앞, 피하면 뒤** + **한 번 본 순서는 기기에 저장** + **아래로 당기면 새 레시피** + **아래로 스크롤 시 다음 21장** + 사진 아래 `시간·난이도` |
 | 말풍선 | Messages | 대화 목록 + **미읽음 뱃지** (탭·목록) |
 | 원형 프로필 | My Log | 아바타·@닉·칭호 + **Followers \| Following** + 사진 3열 |
 
@@ -213,7 +213,7 @@ Explore·상세 **Learn more**. 각 태그 의미 + 긴 면책 문구. (Settings
 **내 글 수정 / 삭제**
 1. My Log에서 **내 글** 열기 (Explore에는 내 글이 안 나옴)
 2. AppBar **연필** → 수정 후 Save changes / **휴지통** → Delete
-3. 남의 글 하단 **Fork this recipe** → 내용 미리채움, 사진·스텝 수정 후 내 글로 저장 (`parentRecipeId` = 원글)
+3. 남의 글 하단 **Fork this recipe** → 내용 미리채움, 사진·스텝 수정 후 내 글로 저장 (`parentRecipeId` = 원글). **기본은 비공개**
 
 **Explore**
 - 검색·그리드 모두 **내 게시물 제외** (발견용). 내 글은 My Log.
@@ -357,6 +357,12 @@ Cooking Mode를 **Done cooking**하면 바로 `RateRecipeScreen`이 열립니다
 1. 남의 글 상세 → **Fork this recipe**
 2. 폼이 원글 내용으로 채워짐 → 사진·재료·스텝 수정 → Save
 3. 내 글로 저장되고 원글에 `parentRecipeId`로 연결, 원글 `remixCount` +1
+4. 포크는 **Private**로 시작한다. 저장 전에 **Public**으로 바꿀 수 있다
+
+**공개 범위**
+- 작성·수정 화면에서 **Private / Public**을 고른다. 직접 만든 글은 기본 Public
+- Private는 My Log와 본인 프로필에만 보이고, Friends·Explore·다른 사람 프로필에서는 빠진다
+- `isPublic`이 없는 예전 글은 Public으로 본다
 
 **Messages**
 1. 프로필/상세 **Message**로 대화 시작 → Firestore `chats`에 저장
@@ -371,6 +377,7 @@ Cooking Mode를 **Done cooking**하면 바로 `RateRecipeScreen`이 열립니다
    - `New followers` — “@alex and 1 other started following you”  
    - 읽음 처리 전까지 같은 줄이 갱신됨 (건별로 안 쌓임)
 3. 탭 → Messages 목록 / Followers 목록 / 별점 화면. **Mark all read** 가능
+4. 채팅방에 들어가 메시지를 읽으면 그 사람 메시지 알림은 벨에서 빠진다. 아직 안 읽은 다른 사람이 있으면 그 줄만 남는다.
 4. `firestore.rules` notifications Publish 필요
 
 ### 3.11 푸시(FCM) — 메시지·팔로우만 (옵트인)
@@ -394,7 +401,7 @@ Blaze 요금제 + Android에서 알림 권한 허용 필요.
 ### 3.12 메시지 미읽음 뱃지
 
 1. Emily가 메시지 보냄 → 민수 하단 Messages 아이콘에 숫자, 목록 줄에 **1**
-2. 민수가 채팅방 입장 → `markRead` → 뱃지 사라짐
+2. 민수가 채팅방 입장 → `markRead` → 탭 뱃지와 벨의 메시지 알림이 사라짐
 
 ---
 
@@ -442,7 +449,7 @@ Blaze 요금제 + Android에서 알림 권한 허용 필요.
 - [ ] Firestore 커서 페이지네이션·검색 인덱스 (데이터 커지면)
 
 **Block/Report 사용:** 남의 레시피·프로필 AppBar **⋯** → Report 또는 Block. Settings → Blocked cooks에서 Unblock.  
-차단하면 그 사람 글이 피드에서 빠지고, **양쪽 모두 메시지를 보낼 수 없다.** 채팅 입력창은 “You can't message this cook.” 받은 편지함·벨에서도 그 사람 메시지는 숨긴다. Unblock하면 다시 보낼 수 있다.  
+차단하면 그 사람 글이 피드에서 빠지고, **양쪽 모두 메시지를 보낼 수 없다.** 서로 팔로우 중이면 그 연결도 끊겨 Followers / Following 숫자가 줄어든다. Unblock해도 팔로우는 자동으로 돌아오지 않는다. 채팅 입력창은 “You can't message this cook.” 받은 편지함·벨에서도 그 사람 메시지는 숨긴다. Unblock하면 다시 메시지를 보낼 수 있다. 채팅 화면 상단 닉네임을 누르면 그 사람 프로필로 간다.  
 `firestore.rules`의 `reports`와 **채팅 차단 규칙**을 Publish해야 실제로 거절된다.
 
 ---
@@ -482,7 +489,7 @@ lib/
 - **Ingredient:** `name`, `amount`, `unit`, `storeTip?`  
   (`substitutions` 필드는 **제거됨**)
 - **RecipeStep:** `stepNumber`, `instruction`, `timerMinutes?`, `imagePath?` (갤러리 로컬 경로)
-- **RecipeModel:** `id`, `title`, `description`, `authorId`, `username`, `authorTitle?`, `imageUrl`, `category`, `cookingTimeMinutes`, `ingredients`, `steps`, `satisfactionScore` (기본 5.0), `hashtags`, `cookNote?`, `ratingComment?`, `parentRecipeId?`, `remixCount`, `createdAt`
+- **RecipeModel:** `id`, `title`, `description`, `authorId`, `username`, `authorTitle?`, `imageUrl`, `category`, `cookingTimeMinutes`, `ingredients`, `steps`, `satisfactionScore` (기본 5.0), `hashtags`, `cookNote?`, `ratingComment?`, `parentRecipeId?`, `remixCount`, `isPublic` (없으면 공개), `createdAt`
 
 ### 단위 변환 (`unit_converter.dart`)
 

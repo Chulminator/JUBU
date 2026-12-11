@@ -3,10 +3,11 @@ import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
+import '../models/cuisine_catalog.dart';
 import '../providers/user_provider.dart';
 import '../services/auth_service.dart';
 
-/// Onboarding / profile preferences: nickname, units, cuisines.
+/// Onboarding / profile preferences: nickname, units, food preferences.
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key, this.fromSettings = false});
 
@@ -18,18 +19,8 @@ class OnboardingScreen extends StatefulWidget {
 }
 
 class _OnboardingScreenState extends State<OnboardingScreen> {
-  static const List<String> _cuisineOptions = <String>[
-    'Korean',
-    'Fusion',
-    'Western',
-    'Quick Meal',
-    'Japanese',
-    'Chinese',
-    'Vegan',
-    'Vegetarian',
-  ];
-
   late final TextEditingController _nickname;
+  late final TextEditingController _cuisineEntry;
   late bool _preferImperial;
   late Set<String> _selectedCuisines;
   bool _prefsLoaded = false;
@@ -40,6 +31,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   void initState() {
     super.initState();
     _nickname = TextEditingController();
+    _cuisineEntry = TextEditingController();
     _preferImperial = false;
     _selectedCuisines = <String>{'Korean'};
   }
@@ -63,7 +55,65 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   void dispose() {
     _nickname.dispose();
+    _cuisineEntry.dispose();
     super.dispose();
+  }
+
+  List<String> _visibleCuisines() {
+    final List<String> shown = List<String>.of(CuisineCatalog.featured);
+    for (final String selected in _selectedCuisines) {
+      if (!shown.contains(selected)) {
+        shown.add(selected);
+      }
+    }
+    return shown;
+  }
+
+  String? _cleanEntry(String raw) {
+    final String collapsed = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (collapsed.isEmpty || collapsed.length > 40) {
+      return null;
+    }
+    for (final String known in _visibleCuisines()) {
+      if (known.toLowerCase() == collapsed.toLowerCase()) {
+        return known;
+      }
+    }
+    if (collapsed == collapsed.toLowerCase()) {
+      return collapsed
+          .split(' ')
+          .map(
+            (String word) => word.isEmpty
+                ? word
+                : '${word[0].toUpperCase()}${word.substring(1)}',
+          )
+          .join(' ');
+    }
+    return collapsed;
+  }
+
+  void _addTypedCuisine() {
+    final String? name = _cleanEntry(_cuisineEntry.text);
+    if (name == null) {
+      return;
+    }
+    setState(() {
+      _selectedCuisines.add(name);
+      _cuisineEntry.clear();
+    });
+  }
+
+  void _toggleCuisine(String cuisine, bool selected) {
+    setState(() {
+      if (selected) {
+        _selectedCuisines.add(cuisine);
+      } else {
+        _selectedCuisines.remove(cuisine);
+        if (_selectedCuisines.isEmpty) {
+          _selectedCuisines.add('Korean');
+        }
+      }
+    });
   }
 
   Future<void> _save() async {
@@ -177,30 +227,52 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ],
           ),
           const SizedBox(height: 24),
-          Text('Preferred cuisines', style: AppTextStyles.subtitle),
+          Text('Food preferences', style: AppTextStyles.subtitle),
           const SizedBox(height: 8),
+          Text(
+            'Cuisines, diets, and foods you skip. Tap a suggestion, or type your own.',
+            style: AppTextStyles.bodySmall,
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: TextField(
+                  controller: _cuisineEntry,
+                  style: AppTextStyles.body,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _addTypedCuisine(),
+                  decoration: InputDecoration(
+                    hintText: 'Type to add',
+                    filled: true,
+                    fillColor: AppColors.cardBackground,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: _addTypedCuisine,
+                child: const Text('Add'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: _cuisineOptions.map((String cuisine) {
-              final selected = _selectedCuisines.contains(cuisine);
+            children: _visibleCuisines().map((String cuisine) {
+              final bool selected = _selectedCuisines.contains(cuisine);
               return FilterChip(
                 label: Text(cuisine),
                 selected: selected,
                 selectedColor: AppColors.secondaryLight,
                 checkmarkColor: AppColors.secondary,
-                onSelected: (bool value) {
-                  setState(() {
-                    if (value) {
-                      _selectedCuisines.add(cuisine);
-                    } else {
-                      _selectedCuisines.remove(cuisine);
-                      if (_selectedCuisines.isEmpty) {
-                        _selectedCuisines.add('Korean');
-                      }
-                    }
-                  });
-                },
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                onSelected: (bool value) => _toggleCuisine(cuisine, value),
               );
             }).toList(),
           ),

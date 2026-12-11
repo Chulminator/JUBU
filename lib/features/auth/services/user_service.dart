@@ -81,8 +81,12 @@ class UserService {
           releaseOld ? _usernameDoc(previousHandle) : null;
 
       // All reads before any writes.
+      final DocumentReference<Map<String, dynamic>> userRef =
+          _userDoc(user.uid);
       final DocumentSnapshot<Map<String, dynamic>> claim =
           await tx.get(claimRef);
+      final DocumentSnapshot<Map<String, dynamic>> userSnap =
+          await tx.get(userRef);
       final DocumentSnapshot<Map<String, dynamic>>? oldSnap =
           oldRef == null ? null : await tx.get(oldRef);
 
@@ -102,9 +106,94 @@ class UserService {
         tx.delete(oldRef);
       }
 
-      final UserModel toStore = user.copyWith(username: handle);
-      tx.set(_userDoc(user.uid), toStore.toFirestore());
+      // Follow lists are written by follow/block, not by profile saves.
+      // A stale in-memory list must not wipe a count that just changed.
+      final Map<String, dynamic> payload =
+          user.copyWith(username: handle).toFirestore();
+      final Map<String, dynamic>? existing = userSnap.data();
+      if (userSnap.exists && existing != null) {
+        if (existing.containsKey('followerUids')) {
+          payload['followerUids'] = existing['followerUids'];
+        }
+        if (existing.containsKey('followingUids')) {
+          payload['followingUids'] = existing['followingUids'];
+        }
+      }
+      tx.set(userRef, payload);
     });
+  }
+
+  /// Live profile. Cache snapshots are skipped so an older local copy
+  /// cannot put a follow count back.
+  Stream<UserModel?> watch(String uid) {
+    return _userDoc(uid).snapshots().where((DocumentSnapshot<Map<String, dynamic>> snap) {
+      return !snap.metadata.isFromCache;
+    }).map((DocumentSnapshot<Map<String, dynamic>> snap) {
+      final Map<String, dynamic>? data = snap.data();
+      if (!snap.exists || data == null) {
+        return null;
+      }
+      return UserModel.fromFirestore(uid, data);
+    });
+  }
+
+  /// Drops every follow link between [myUid] and [targetUid].
+  /// Used when blocking. Unblock does not put the follow back.
+  Future<UserModel> clearFollowLinksForBlock({
+    required String myUid,
+    required String targetUid,
+  }) async {
+    if (myUid.isEmpty || targetUid.isEmpty || myUid == targetUid) {
+      throw StateError('Invalid block');
+    }
+    final DocumentSnapshot<Map<String, dynamic>> meSnap =
+        await _userDoc(myUid).get();
+    if (!meSnap.exists || meSnap.data() == null) {
+      throw StateError('Your profile is missing');
+    }
+    final UserModel me = UserModel.fromFirestore(myUid, meSnap.data()!);
+    final List<String> myFollowing = List<String>.from(me.followingUids)
+      ..remove(targetUid);
+    final List<String> myFollowers = List<String>.from(me.followerUids)
+      ..remove(targetUid);
+    if (myFollowing.length != me.followingUids.length ||
+        myFollowers.length != me.followerUids.length) {
+      await _userDoc(myUid).update(<String, dynamic>{
+        'followingUids': myFollowing,
+        'followerUids': myFollowers,
+      });
+    }
+
+    final DocumentSnapshot<Map<String, dynamic>> targetSnap =
+        await _userDoc(targetUid).get();
+    final Map<String, dynamic>? targetData = targetSnap.data();
+    if (targetSnap.exists && targetData != null) {
+      final UserModel target =
+          UserModel.fromFirestore(targetUid, targetData);
+      if (target.followerUids.contains(myUid)) {
+        try {
+          await _userDoc(targetUid).update(<String, dynamic>{
+            'followerUids': target.followerUids
+                .where((String id) => id != myUid)
+                .toList(),
+          });
+        } catch (_) {}
+      }
+      if (target.followingUids.contains(myUid)) {
+        try {
+          await _userDoc(targetUid).update(<String, dynamic>{
+            'followingUids': target.followingUids
+                .where((String id) => id != myUid)
+                .toList(),
+          });
+        } catch (_) {}
+      }
+    }
+
+    return me.copyWith(
+      followingUids: myFollowing,
+      followerUids: myFollowers,
+    );
   }
 
   /// Removes profile + username claim. Does not delete Auth user.
@@ -181,11 +270,83 @@ class UserService {
         }
       }
 
-      tx.update(meRef, <String, dynamic>{'followingUids': myFollowing});
-      tx.update(targetRef, <String, dynamic>{'followerUids': theirFollowers});
+      // Touch only the list that actually changes. A one-sided leftover
+      // used to fail the whole unfollow, so the button stayed on Following.
+      if (!_sameIdList(me.followingUids, myFollowing)) {
+        tx.update(meRef, <String, dynamic>{'followingUids': myFollowing});
+      }
+      if (!_sameIdList(target.followerUids, theirFollowers)) {
+        tx.update(targetRef, <String, dynamic>{'followerUids': theirFollowers});
+      }
 
       return me.copyWith(followingUids: myFollowing);
     });
+  }
+
+  /// A follow counts only when both lists agree. Drops a one-sided leftover.
+  Future<UserModel?> alignFollowLink({
+    required String myUid,
+    required String targetUid,
+  }) async {
+    if (myUid.isEmpty || targetUid.isEmpty || myUid == targetUid) {
+      return null;
+    }
+    final UserModel? me = await fetch(myUid);
+    final UserModel? target = await fetch(targetUid);
+    if (me == null || target == null) {
+      return me;
+    }
+    final List<String> following = List<String>.from(me.followingUids);
+    final List<String> followers = List<String>.from(me.followerUids);
+    bool changed = false;
+
+    final bool iFollow = following.contains(targetUid);
+    final bool listedAsFollower = target.followerUids.contains(myUid);
+    if (iFollow != listedAsFollower) {
+      if (iFollow) {
+        following.remove(targetUid);
+        changed = true;
+      }
+      if (listedAsFollower) {
+        try {
+          await _userDoc(targetUid).update(<String, dynamic>{
+            'followerUids': target.followerUids
+                .where((String id) => id != myUid)
+                .toList(),
+          });
+        } catch (_) {}
+      }
+    }
+
+    final bool theyFollow = followers.contains(targetUid);
+    final bool listedAsFollowing = target.followingUids.contains(myUid);
+    if (theyFollow != listedAsFollowing) {
+      if (theyFollow) {
+        followers.remove(targetUid);
+        changed = true;
+      }
+      if (listedAsFollowing) {
+        try {
+          await _userDoc(targetUid).update(<String, dynamic>{
+            'followingUids': target.followingUids
+                .where((String id) => id != myUid)
+                .toList(),
+          });
+        } catch (_) {}
+      }
+    }
+
+    if (!changed) {
+      return me;
+    }
+    await _userDoc(myUid).update(<String, dynamic>{
+      'followingUids': following,
+      'followerUids': followers,
+    });
+    return me.copyWith(
+      followingUids: following,
+      followerUids: followers,
+    );
   }
 
   /// Drops follow ids whose profile was deleted, and saves the shorter lists.
@@ -200,10 +361,18 @@ class UserService {
         await fetchUsersByIds(me.followerUids);
     final List<UserModel> following =
         await fetchUsersByIds(me.followingUids);
+    final Set<String> followerOk = followers
+        .where((UserModel user) => user.followingUids.contains(me.uid))
+        .map((UserModel user) => user.uid)
+        .toSet();
+    final Set<String> followingOk = following
+        .where((UserModel user) => user.followerUids.contains(me.uid))
+        .map((UserModel user) => user.uid)
+        .toSet();
     final List<String> followerIds =
-        followers.map((UserModel user) => user.uid).toList();
+        me.followerUids.where(followerOk.contains).toList();
     final List<String> followingIds =
-        following.map((UserModel user) => user.uid).toList();
+        me.followingUids.where(followingOk.contains).toList();
     final bool sameFollowers =
         _sameIdList(me.followerUids, followerIds);
     final bool sameFollowing =

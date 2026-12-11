@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -7,10 +6,12 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
 import '../../../core/widgets/jubu_logo.dart';
+import '../../../core/widgets/jubu_photo.dart';
 import '../../auth/models/user_model.dart';
 import '../../auth/providers/user_provider.dart';
 import '../../auth/services/auth_service.dart';
@@ -213,6 +214,7 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
     final List<RecipeModel> exploreRecipes = recipes
         .where(
           (RecipeModel r) =>
+              r.isPublic &&
               (myUid.isEmpty || r.authorId != myUid) &&
               !blocked.contains(r.authorId),
         )
@@ -220,6 +222,7 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
     final List<RecipeModel> sampleRecipes = MockRecipeService.getRecipes()
         .where(
           (RecipeModel r) =>
+              r.isPublic &&
               r.authorId != MockRecipeService.currentUserId &&
               !blocked.contains(r.authorId),
         )
@@ -703,7 +706,7 @@ class _ProfileTabIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ImageProvider<Object>? image = _profileImage(photoUrl);
+    final ImageProvider<Object>? image = jubuAvatarProvider(photoUrl);
     if (image == null) {
       return const Icon(Icons.person_outline);
     }
@@ -736,21 +739,6 @@ class _ProfileTabIcon extends StatelessWidget {
   }
 }
 
-ImageProvider<Object>? _profileImage(String photoUrl) {
-  final String url = photoUrl.trim();
-  if (url.isEmpty) {
-    return null;
-  }
-  if (url.startsWith('http')) {
-    return NetworkImage(url);
-  }
-  final File file = File(url);
-  if (!file.existsSync()) {
-    return null;
-  }
-  return FileImage(file);
-}
-
 /// Circular profile avatar (network or local file path).
 class _ProfileAvatar extends StatelessWidget {
   const _ProfileAvatar({required this.photoUrl, this.radius = 12});
@@ -760,18 +748,7 @@ class _ProfileAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String url = photoUrl.trim();
-    ImageProvider<Object>? image;
-    if (url.isNotEmpty) {
-      if (url.startsWith('http')) {
-        image = NetworkImage(url);
-      } else {
-        final File file = File(url);
-        if (file.existsSync()) {
-          image = FileImage(file);
-        }
-      }
-    }
+    final ImageProvider<Object>? image = jubuAvatarProvider(photoUrl);
 
     return CircleAvatar(
       radius: radius,
@@ -848,6 +825,26 @@ class _ForkKnifeLoaderState extends State<_ForkKnifeLoader>
   }
 }
 
+class _PrivateMark extends StatelessWidget {
+  const _PrivateMark();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      color: const Color(0xCC000000),
+      child: Text(
+        'Private',
+        style: AppTextStyles.bodySmall.copyWith(
+          color: AppColors.onPrimary,
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
 /// Feed card: photo + meta (home) or photo-only (explore).
 class _RecipeMetaCard extends StatelessWidget {
   const _RecipeMetaCard({
@@ -861,23 +858,23 @@ class _RecipeMetaCard extends StatelessWidget {
   final bool photoOnly;
 
   Widget _cover() {
-    final url = recipe.imageUrl;
-    if (!url.startsWith('http')) {
-      final file = File(url);
-      if (file.existsSync()) {
-        return Image.file(file, fit: BoxFit.cover, width: double.infinity);
-      }
+    final Widget photo = JubuPhoto(
+      url: recipe.imageUrl,
+      fillerKey: recipe.id,
+    );
+    if (recipe.isPublic) {
+      return photo;
     }
-    return Image.network(
-      url,
-      fit: BoxFit.cover,
-      width: double.infinity,
-      errorBuilder: (BuildContext context, Object error, StackTrace? stackTrace) {
-        return ColoredBox(
-          color: AppColors.surfaceMuted,
-          child: Icon(Icons.restaurant, color: AppColors.textSecondary),
-        );
-      },
+    return Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        photo,
+        const Positioned(
+          left: 4,
+          top: 4,
+          child: _PrivateMark(),
+        ),
+      ],
     );
   }
 
@@ -1303,23 +1300,55 @@ class _RecipeOnlyMetaGridState extends State<_RecipeOnlyMetaGrid>
     with _UtensilScrollLoading<_RecipeOnlyMetaGrid> {
   final TextEditingController _search = TextEditingController();
   final Random _rng = Random();
-  String _query = '';
+  String _query = ''; 
   final Set<DietaryFlagKind> _dietaryFilters = <DietaryFlagKind>{};
   int? _maxTotalMinutes;
   List<UserModel> _cooks = const <UserModel>[];
   int _cookSearchGen = 0;
   List<RecipeModel> _ordered = const <RecipeModel>[];
   String _orderKey = '';
+  List<String> _savedIds = const <String>[];
+  bool _orderLoaded = false;
+
+  static const String _orderPrefsKey = 'explore_recipe_order_v1';
 
   /// 7 full rows × 3 columns (not 20 — incomplete last row).
   @override
   int get utensilPageSize => 21;
 
   @override
-  int get utensilTotalCount => _ordered.length;
+  int get utensilTotalCount => _visibleRecipes().length;
 
   @override
-  Future<void> Function()? get utensilOnRefresh => _reshuffleExplore;
+  Future<void> Function()? get utensilOnRefresh => _showNewRecipes;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreOrder();
+  }
+
+  Future<void> _restoreOrder() async {
+    List<String> ids = const <String>[];
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      ids = prefs.getStringList(_orderPrefsKey) ?? const <String>[];
+    } catch (_) {}
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _savedIds = ids;
+      _orderLoaded = true;
+    });
+  }
+
+  Future<void> _writeOrder(List<String> ids) async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_orderPrefsKey, ids);
+    } catch (_) {}
+  }
 
   String _sortedIdsKey(List<RecipeModel> list) {
     final List<String> ids =
@@ -1327,51 +1356,127 @@ class _RecipeOnlyMetaGridState extends State<_RecipeOnlyMetaGrid>
     return ids.join(',');
   }
 
-  /// Pull-to-refresh (Instagram-style): reshuffle and show the first 21 again.
-  Future<void> _reshuffleExplore() async {
-    final List<RecipeModel> next = List<RecipeModel>.of(_computeFiltered())
+  List<RecipeModel> _orderFromSaved(List<RecipeModel> all) {
+    final Map<String, RecipeModel> byId = <String, RecipeModel>{
+      for (final RecipeModel recipe in all) recipe.id: recipe,
+    };
+    final List<RecipeModel> kept = <RecipeModel>[];
+    final Set<String> used = <String>{};
+    for (final String id in _savedIds) {
+      final RecipeModel? recipe = byId[id];
+      if (recipe != null && used.add(recipe.id)) {
+        kept.add(recipe);
+      }
+    }
+    final List<RecipeModel> rest = all
+        .where((RecipeModel recipe) => !used.contains(recipe.id))
+        .toList();
+    if (_savedIds.isEmpty) {
+      rest.shuffle(_rng);
+    } else {
+      rest.sort(
+        (RecipeModel a, RecipeModel b) => a.id.compareTo(b.id),
+      );
+    }
+    return <RecipeModel>[...kept, ...rest];
+  }
+
+  /// Pull down: recipes that were not on screen move to the front.
+  Future<void> _showNewRecipes() async {
+    final List<RecipeModel> matching = _computeFiltered();
+    final Set<String> matchIds =
+        matching.map((RecipeModel recipe) => recipe.id).toSet();
+    final List<RecipeModel> onScreen = _presentedRecipes();
+    final int shown = utensilVisibleCount < onScreen.length
+        ? utensilVisibleCount
+        : onScreen.length;
+    final Set<String> seen = onScreen
+        .take(shown)
+        .map((RecipeModel recipe) => recipe.id)
+        .toSet();
+    final List<RecipeModel> fresh = matching
+        .where((RecipeModel recipe) => !seen.contains(recipe.id))
+        .toList()
       ..shuffle(_rng);
+    final List<RecipeModel> already = matching
+        .where((RecipeModel recipe) => seen.contains(recipe.id))
+        .toList()
+      ..shuffle(_rng);
+    final List<RecipeModel> others = _ordered
+        .where((RecipeModel recipe) => !matchIds.contains(recipe.id))
+        .toList();
+    final List<RecipeModel> next = fresh.isEmpty
+        ? (List<RecipeModel>.of(matching)..shuffle(_rng))
+        : <RecipeModel>[...fresh, ...already];
+    final List<RecipeModel> merged = <RecipeModel>[...next, ...others];
     setState(() {
-      _ordered = next;
-      _orderKey = _sortedIdsKey(next);
+      _ordered = merged;
+      _orderKey = _sortedIdsKey(widget.recipes);
       utensilResetPage();
     });
     if (utensilScrollController.hasClients) {
       utensilScrollController.jumpTo(0);
     }
+    await _writeOrder(merged.map((RecipeModel recipe) => recipe.id).toList());
   }
 
-  /// Sync catalog membership without reshuffling while the user scrolls.
-  void _syncOrdered(List<RecipeModel> filtered) {
-    final String key = _sortedIdsKey(filtered);
+  /// Keep the saved order. New catalog items wait at the end until a refresh.
+  void _syncOrdered(List<RecipeModel> all) {
+    if (!_orderLoaded) {
+      return;
+    }
+    final String key = _sortedIdsKey(all);
     final Map<String, RecipeModel> byId = <String, RecipeModel>{
-      for (final RecipeModel r in filtered) r.id: r,
+      for (final RecipeModel recipe in all) recipe.id: recipe,
     };
-    if (key == _orderKey) {
-      // Same set: refresh model snapshots only, keep order + page position.
+    if (_ordered.isNotEmpty && key == _orderKey) {
       _ordered = _ordered
-          .where((RecipeModel r) => byId.containsKey(r.id))
-          .map((RecipeModel r) => byId[r.id]!)
+          .where((RecipeModel recipe) => byId.containsKey(recipe.id))
+          .map((RecipeModel recipe) => byId[recipe.id]!)
           .toList(growable: false);
       return;
     }
-    _orderKey = key;
     if (_ordered.isEmpty) {
-      _ordered = List<RecipeModel>.of(filtered)..shuffle(_rng);
-    } else {
-      final List<RecipeModel> kept = _ordered
-          .where((RecipeModel r) => byId.containsKey(r.id))
-          .map((RecipeModel r) => byId[r.id]!)
-          .toList();
-      final Set<String> keptIds =
-          kept.map((RecipeModel r) => r.id).toSet();
-      final List<RecipeModel> added = filtered
-          .where((RecipeModel r) => !keptIds.contains(r.id))
-          .toList()
-        ..shuffle(_rng);
-      _ordered = <RecipeModel>[...kept, ...added];
+      _ordered = _orderFromSaved(all);
+      _orderKey = key;
+      if (_savedIds.isEmpty && _ordered.isNotEmpty) {
+        final List<String> ids =
+            _ordered.map((RecipeModel recipe) => recipe.id).toList();
+        _savedIds = ids;
+        _writeOrder(ids);
+      }
+      return;
     }
-    utensilResetPage();
+    _orderKey = key;
+    final List<RecipeModel> kept = _ordered
+        .where((RecipeModel recipe) => byId.containsKey(recipe.id))
+        .map((RecipeModel recipe) => byId[recipe.id]!)
+        .toList();
+    final Set<String> keptIds =
+        kept.map((RecipeModel recipe) => recipe.id).toSet();
+    final List<RecipeModel> added = all
+        .where((RecipeModel recipe) => !keptIds.contains(recipe.id))
+        .toList()
+      ..sort((RecipeModel a, RecipeModel b) => a.id.compareTo(b.id));
+    _ordered = <RecipeModel>[...kept, ...added];
+    _writeOrder(_ordered.map((RecipeModel recipe) => recipe.id).toList());
+  }
+
+  List<RecipeModel> _visibleRecipes() {
+    final Set<String> allowed =
+        _computeFiltered().map((RecipeModel recipe) => recipe.id).toSet();
+    return _ordered
+        .where((RecipeModel recipe) => allowed.contains(recipe.id))
+        .toList(growable: false);
+  }
+
+  /// Saved order, then preference matches in front and skipped foods behind.
+  List<RecipeModel> _presentedRecipes() {
+    return recommendRecipes(
+      recipes: _visibleRecipes(),
+      preferredCuisines:
+          context.read<UserProvider>().currentUser.preferredCuisines,
+    );
   }
 
   @override
@@ -1464,8 +1569,15 @@ class _RecipeOnlyMetaGridState extends State<_RecipeOnlyMetaGrid>
 
   @override
   Widget build(BuildContext context) {
-    _syncOrdered(_computeFiltered());
-    final List<RecipeModel> recipes = _ordered;
+    if (!_orderLoaded) {
+      return const Center(child: _ForkKnifeLoader(active: true));
+    }
+    _syncOrdered(widget.recipes);
+    final List<RecipeModel> recipes = recommendRecipes(
+      recipes: _visibleRecipes(),
+      preferredCuisines:
+          context.watch<UserProvider>().currentUser.preferredCuisines,
+    );
     // Do not auto-fill all pages — scroll down should append the next 21.
     final List<RecipeModel> page = utensilPageOf(recipes);
 
@@ -1646,9 +1758,7 @@ class _RecipeOnlyMetaGridState extends State<_RecipeOnlyMetaGrid>
                       return ListTile(
                         leading: CircleAvatar(
                           backgroundColor: AppColors.surfaceMuted,
-                          backgroundImage: cook.photoUrl.trim().isNotEmpty
-                              ? NetworkImage(cook.photoUrl)
-                              : null,
+                          backgroundImage: jubuAvatarProvider(cook.photoUrl),
                           child: cook.photoUrl.trim().isEmpty
                               ? Text(
                                   handle[0].toUpperCase(),

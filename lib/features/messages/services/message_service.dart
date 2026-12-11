@@ -280,11 +280,43 @@ class MessageService {
         });
         updates++;
       }
-      if (updates == 0) {
-        return;
+      if (updates > 0) {
+        await batch.commit();
       }
-      await batch.commit();
     } catch (_) {}
+    try {
+      final Set<String> unreadPeers = await _unreadPeerIds(myUid);
+      await NotificationService.instance.syncMessageAlerts(
+        uid: myUid,
+        unreadPeerIds: unreadPeers,
+      );
+    } catch (_) {}
+  }
+
+  Future<Set<String>> _unreadPeerIds(String myUid) async {
+    final QuerySnapshot<Map<String, dynamic>> snap = await _chats
+        .where('participantIds', arrayContains: myUid)
+        .get(const GetOptions(source: Source.server));
+    final Set<String> ids = <String>{};
+    for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in snap.docs) {
+      final Map<String, dynamic> data = doc.data();
+      final List<String> participants = _stringList(data['participantIds']);
+      final String peerId = participants.firstWhere(
+        (String id) => id != myUid,
+        orElse: () => '',
+      );
+      final List<String> unreadBy = _stringList(data['unreadBy']);
+      final List<String> seenBy = _stringList(data['seenBy']);
+      final String lastSender = data['lastSenderId'] as String? ?? '';
+      final bool unread = unreadBy.contains(myUid) ||
+          (lastSender.isNotEmpty &&
+              lastSender != myUid &&
+              !seenBy.contains(myUid));
+      if (unread && peerId.isNotEmpty) {
+        ids.add(peerId);
+      }
+    }
+    return ids;
   }
 
   /// True when either person has blocked the other.

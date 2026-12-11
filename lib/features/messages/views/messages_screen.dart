@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
 import '../../auth/providers/user_provider.dart';
+import '../../recipe/views/cook_profile_screen.dart';
 import '../services/message_service.dart';
 
 /// Inbox: Firestore chats for the signed-in user.
@@ -255,6 +256,24 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     }
   }
 
+  Widget _peerTitle(BuildContext context) {
+    return InkWell(
+      onTap: widget.peerId.isEmpty
+          ? null
+          : () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => CookProfileScreen(
+                    authorId: widget.peerId,
+                    fallbackUsername: widget.peerName,
+                  ),
+                ),
+              );
+            },
+      child: Text(widget.peerName),
+    );
+  }
+
   void _scrollToEnd() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scroll.hasClients) {
@@ -276,7 +295,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         appBar: AppBar(
           backgroundColor: AppColors.primary,
           foregroundColor: AppColors.onPrimary,
-          title: Text(widget.peerName),
+          title: _peerTitle(context),
         ),
         body: const Center(child: Text('Sign in to chat.')),
       );
@@ -287,7 +306,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
       appBar: AppBar(
         backgroundColor: AppColors.primary,
         foregroundColor: AppColors.onPrimary,
-        title: Text(widget.peerName),
+        title: _peerTitle(context),
       ),
       body: Column(
         children: <Widget>[

@@ -93,8 +93,8 @@ Future<void> showModerationMenu(
                       title: Text('Block $label?'),
                       content: const Text(
                         'Their recipes leave your feeds, and neither of you '
-                        'can message the other. You will also unfollow them '
-                        'if you were following.',
+                        'can message the other. Any follow between you is '
+                        'removed. Unblock does not follow them again.',
                       ),
                       actions: <Widget>[
                         TextButton(

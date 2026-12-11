@@ -17,7 +17,10 @@ List<RecipeModel> buildFriendsHomeFeed({
   final Random rng = random ?? Random();
   final Set<String> following = followingUids.toSet();
   final List<RecipeModel> visible = recipes
-      .where((RecipeModel r) => !blockedUids.contains(r.authorId))
+      .where(
+        (RecipeModel r) =>
+            r.isPublic && !blockedUids.contains(r.authorId),
+      )
       .toList(growable: false);
 
   final List<RecipeModel> followQueue = visible
@@ -25,12 +28,10 @@ List<RecipeModel> buildFriendsHomeFeed({
       .toList()
     ..shuffle(rng);
 
-  final List<RecipeModel> discoverQueue = recommendRecipes(
-    recipes: visible
-        .where((RecipeModel r) => !following.contains(r.authorId))
-        .toList(growable: false),
-    preferredCuisines: preferredCuisines,
-  )..shuffle(rng);
+  final List<RecipeModel> discoverQueue = visible
+      .where((RecipeModel r) => !following.contains(r.authorId))
+      .toList()
+    ..shuffle(rng);
 
   final List<RecipeModel> mixed = <RecipeModel>[];
   int fi = 0;
@@ -50,30 +51,39 @@ List<RecipeModel> buildFriendsHomeFeed({
       mixed.add(discoverQueue[di++]);
     }
   }
-  return mixed;
+  return recommendRecipes(
+    recipes: mixed,
+    preferredCuisines: preferredCuisines,
+  );
 }
 
-/// Discovery ranking: preferred cuisine names against recipe hashtags.
+/// Puts preference matches first and avoided foods last.
 ///
-/// Close spellings count (`korea` and `korean`). Recipes with no close tag
-/// stay in the list, after the matches, newest first.
-/// Placeholder — full personalization is PROJECT_SPEC §7.
+/// Order inside each group stays as given. This is not a score ranking.
+/// Full personalization is still PROJECT_SPEC §7.
 List<RecipeModel> recommendRecipes({
   required List<RecipeModel> recipes,
   required List<String> preferredCuisines,
 }) {
+  if (preferredCuisines.isEmpty) {
+    return List<RecipeModel>.of(recipes);
+  }
+  final List<String> keys =
+      preferredCuisines.map(_prefKey).where((String k) => k.isNotEmpty).toList();
   final List<String> cuisines = _cuisineProbes(preferredCuisines);
-  final List<RecipeModel> ranked = List<RecipeModel>.of(recipes);
-  ranked.sort((RecipeModel a, RecipeModel b) {
-    final double scoreA = _recipeScore(a, cuisines);
-    final double scoreB = _recipeScore(b, cuisines);
-    final int byScore = scoreB.compareTo(scoreA);
-    if (byScore != 0) {
-      return byScore;
+  final List<RecipeModel> front = <RecipeModel>[];
+  final List<RecipeModel> middle = <RecipeModel>[];
+  final List<RecipeModel> back = <RecipeModel>[];
+  for (final RecipeModel recipe in recipes) {
+    if (_conflictsWithPreferences(recipe, keys)) {
+      back.add(recipe);
+    } else if (_matchesPreference(recipe, keys, cuisines)) {
+      front.add(recipe);
+    } else {
+      middle.add(recipe);
     }
-    return b.createdAt.compareTo(a.createdAt);
-  });
-  return ranked;
+  }
+  return <RecipeModel>[...front, ...middle, ...back];
 }
 
 /// Jaro–Winkler similarity in 0..1. Identical strings are 1.
@@ -91,9 +101,101 @@ double jaroWinkler(String a, String b) {
 
 const double _matchFloor = 0.88;
 
+String _prefKey(String raw) => _token(raw);
+
+bool _isDietOrSkip(String key) {
+  return key == 'vegan' ||
+      key == 'plantbased' ||
+      key == 'vegetarian' ||
+      key == 'veggie' ||
+      key == 'nutfree' ||
+      key == 'peanutfree' ||
+      key == 'dairyfree' ||
+      key == 'lactosefree' ||
+      key == 'eggfree' ||
+      key == 'wheatfree' ||
+      key == 'glutenfree' ||
+      key == 'soyfree' ||
+      key == 'shellfishfree' ||
+      key == 'seafoodfree' ||
+      key == 'noseafood' ||
+      key.contains('seafoodhat');
+}
+
+bool _hasSeafood(RecipeModel recipe) {
+  if (!recipe.dietaryFlags.shellfishFree) {
+    return true;
+  }
+  final String blob = <String>[
+    recipe.title,
+    recipe.description,
+    ...recipe.hashtags,
+    ...recipe.ingredients.map((Ingredient ingredient) => ingredient.name),
+  ].join(' ').toLowerCase();
+  const List<String> words = <String>[
+    'seafood',
+    'fish',
+    'salmon',
+    'tuna',
+    'anchovy',
+    'anchovies',
+    'cod',
+    'mackerel',
+    'sashimi',
+    'sushi',
+    'trout',
+    'sardine',
+  ];
+  for (final String word in words) {
+    if (blob.contains(word)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool _conflictsWithPreferences(RecipeModel recipe, List<String> keys) {
+  for (final String key in keys) {
+    final bool conflict = switch (key) {
+      'nutfree' || 'peanutfree' => !recipe.dietaryFlags.nutFree,
+      'dairyfree' || 'lactosefree' => !recipe.dietaryFlags.dairyFree,
+      'eggfree' => !recipe.dietaryFlags.eggFree,
+      'wheatfree' || 'glutenfree' => !recipe.dietaryFlags.wheatFree,
+      'soyfree' => !recipe.dietaryFlags.soyFree,
+      'shellfishfree' => !recipe.dietaryFlags.shellfishFree,
+      'seafoodfree' || 'noseafood' => _hasSeafood(recipe),
+      _ => key.contains('seafoodhat') && _hasSeafood(recipe),
+    };
+    if (conflict) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool _matchesPreference(
+  RecipeModel recipe,
+  List<String> keys,
+  List<String> cuisines,
+) {
+  for (final String key in keys) {
+    if ((key == 'vegan' || key == 'plantbased') && recipe.dietaryFlags.vegan) {
+      return true;
+    }
+    if ((key == 'vegetarian' || key == 'veggie') &&
+        recipe.dietaryFlags.vegetarian) {
+      return true;
+    }
+  }
+  return _recipeScore(recipe, cuisines) > 0;
+}
+
 List<String> _cuisineProbes(List<String> preferredCuisines) {
   final List<String> probes = <String>[];
   for (final String raw in preferredCuisines) {
+    if (_isDietOrSkip(_prefKey(raw))) {
+      continue;
+    }
     final String whole = _token(raw);
     if (whole.length >= 3) {
       probes.add(whole);
@@ -112,10 +214,10 @@ double _recipeScore(RecipeModel recipe, List<String> cuisines) {
   if (cuisines.isEmpty) {
     return 0;
   }
-  final List<String> tags = recipe.hashtags
-      .map(_token)
-      .where((String tag) => tag.length >= 3)
-      .toList(growable: false);
+  final List<String> tags = <String>[
+    ...recipe.hashtags,
+    ...recipe.title.split(RegExp(r'\s+')),
+  ].map(_token).where((String tag) => tag.length >= 3).toList(growable: false);
   if (tags.isEmpty) {
     return 0;
   }

@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 
 /// Wordmark assets in `logo/`. Both canvases are 1920×1080 and transparent.
 ///
-/// [JubuLogo.animated] plays the GIF once through Flutter's image widget,
-/// then swaps to the still PNG. Frames are never disposed by this widget.
+/// [JubuLogo.animated] plays the GIF once at the file's own frame timing.
+/// The last frame stays up briefly, then the still PNG replaces it.
 /// The GIF crop is taller so the ladle can reach the top of the canvas.
+///
+/// Do not set [Image.cacheWidth] on the GIF. A resized decode cannot keep
+/// up with the 50ms frames, so the ladle looks slow.
 class JubuLogo extends StatefulWidget {
   const JubuLogo({
     super.key,
@@ -20,7 +23,7 @@ class JubuLogo extends StatefulWidget {
     this.height = 48,
   }) : animated = false;
 
-  /// GIF once (`jubu-gif.gif`), then the still PNG.
+  /// GIF once (`jubu-gif.gif`), hold the last frame, then the still PNG.
   const JubuLogo.animated({
     super.key,
     this.height = 160,
@@ -33,8 +36,11 @@ class JubuLogo extends StatefulWidget {
   static const String stillAsset = 'logo/jubu-start.png';
   static const String gifAsset = 'logo/jubu-gif.gif';
 
-  /// 65 frames at 50ms. Switch before the file loops.
-  static const Duration gifDuration = Duration(milliseconds: 3250);
+  /// Last frame index of the one-shot GIF (65 frames).
+  static const int gifLastFrame = 64;
+
+  /// How long the finished GIF frame stays before the still logo.
+  static const Duration stillDelay = Duration(milliseconds: 1000);
 
   static const double _srcW = 1920;
   static const double _srcH = 1080;
@@ -58,12 +64,12 @@ class JubuLogo extends StatefulWidget {
 class _JubuLogoState extends State<JubuLogo> {
   Timer? _timer;
   bool _showStill = true;
+  bool _endScheduled = false;
 
   @override
   void initState() {
     super.initState();
     _showStill = !widget.animated;
-    _armTimer();
   }
 
   @override
@@ -71,13 +77,17 @@ class _JubuLogoState extends State<JubuLogo> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.animated == widget.animated) return;
     _timer?.cancel();
+    _endScheduled = false;
     _showStill = !widget.animated;
-    _armTimer();
   }
 
-  void _armTimer() {
-    if (!widget.animated || _showStill) return;
-    _timer = Timer(JubuLogo.gifDuration, () {
+  /// Starts the hold only after the last GIF frame is actually on screen.
+  void _onGifFrame(int? frame) {
+    if (frame == null || frame < JubuLogo.gifLastFrame || _endScheduled) {
+      return;
+    }
+    _endScheduled = true;
+    _timer = Timer(JubuLogo.stillDelay, () {
       if (!mounted) return;
       setState(() => _showStill = true);
     });
@@ -92,20 +102,33 @@ class _JubuLogoState extends State<JubuLogo> {
   @override
   Widget build(BuildContext context) {
     final bool still = _showStill || !widget.animated;
-    return AnimatedSize(
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeOut,
-      alignment: Alignment.bottomCenter,
-      child: _cropped(
-        markLeft: still ? JubuLogo._stillLeft : JubuLogo._gifLeft,
-        markTop: still ? JubuLogo._stillTop : JubuLogo._gifTop,
-        markW: still ? JubuLogo._stillW : JubuLogo._gifW,
-        markH: still ? JubuLogo._stillH : JubuLogo._gifH,
-        child: Image.asset(
-          still ? JubuLogo.stillAsset : JubuLogo.gifAsset,
-          fit: BoxFit.fill,
-          gaplessPlayback: true,
-          filterQuality: FilterQuality.medium,
+    return IgnorePointer(
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOut,
+        alignment: Alignment.bottomCenter,
+        child: _cropped(
+          markLeft: still ? JubuLogo._stillLeft : JubuLogo._gifLeft,
+          markTop: still ? JubuLogo._stillTop : JubuLogo._gifTop,
+          markW: still ? JubuLogo._stillW : JubuLogo._gifW,
+          markH: still ? JubuLogo._stillH : JubuLogo._gifH,
+          child: Image.asset(
+            still ? JubuLogo.stillAsset : JubuLogo.gifAsset,
+            fit: BoxFit.fill,
+            gaplessPlayback: true,
+            filterQuality: FilterQuality.medium,
+            frameBuilder: still
+                ? null
+                : (
+                    BuildContext context,
+                    Widget child,
+                    int? frame,
+                    bool wasSynchronouslyLoaded,
+                  ) {
+                    _onGifFrame(frame);
+                    return child;
+                  },
+          ),
         ),
       ),
     );

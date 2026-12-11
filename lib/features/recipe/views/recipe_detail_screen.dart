@@ -1,10 +1,9 @@
-import 'dart:io';
-
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/widgets/jubu_photo.dart';
 import '../../../core/constants/app_text_styles.dart';
 import '../../../core/utils/unit_converter.dart';
 import '../../auth/providers/user_provider.dart';
@@ -39,6 +38,16 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
     super.initState();
     _recipe = widget.recipe;
     _servings = _recipe.servings < 1 ? 2 : _recipe.servings;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      final String me = context.read<UserProvider>().currentUser.uid;
+      if (_recipe.authorId.isEmpty || _recipe.authorId == me) {
+        return;
+      }
+      context.read<UserProvider>().alignFollowLink(_recipe.authorId);
+    });
   }
 
   double get _scale {
@@ -47,23 +56,7 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
   }
 
   Widget _coverImage() {
-    final url = _recipe.imageUrl;
-    if (url.startsWith('/') || url.contains(':\\') || !url.startsWith('http')) {
-      final file = File(url);
-      if (file.existsSync()) {
-        return Image.file(file, fit: BoxFit.cover, width: double.infinity);
-      }
-    }
-    return Image.network(
-      url,
-      fit: BoxFit.cover,
-      width: double.infinity,
-      errorBuilder: (BuildContext context, Object error, StackTrace? stackTrace) =>
-          ColoredBox(
-        color: AppColors.surfaceMuted,
-        child: const Center(child: Icon(Icons.restaurant, size: 48)),
-      ),
-    );
+    return JubuPhoto(url: _recipe.imageUrl, fillerKey: _recipe.id);
   }
 
   bool get _isAuthor {
@@ -248,6 +241,16 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
             _timeDifficultyLine(recipe),
             style: AppTextStyles.bodySmall,
           ),
+          if (!recipe.isPublic) ...<Widget>[
+            const SizedBox(height: 4),
+            Text(
+              'Private. Only you can see this recipe.',
+              style: AppTextStyles.bodySmall.copyWith(
+                color: AppColors.secondary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
           if (recipe.parentRecipeId != null) ...<Widget>[
             const SizedBox(height: 4),
             Text(
@@ -696,23 +699,10 @@ class _StepRow extends StatelessWidget {
   final String? imagePath;
 
   Widget _stepImage(String path) {
-    if (path.startsWith('http')) {
-      return Image.network(
-        path,
-        height: 120,
-        width: double.infinity,
-        fit: BoxFit.cover,
-        errorBuilder: (BuildContext context, Object error, StackTrace? stackTrace) =>
-            const SizedBox.shrink(),
-      );
-    }
-    return Image.file(
-      File(path),
+    return SizedBox(
       height: 120,
       width: double.infinity,
-      fit: BoxFit.cover,
-      errorBuilder: (BuildContext context, Object error, StackTrace? stackTrace) =>
-          const SizedBox.shrink(),
+      child: JubuPhoto(url: path, fillerKey: path),
     );
   }
 

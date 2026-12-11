@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/widgets/jubu_photo.dart';
 import '../../../core/constants/app_text_styles.dart';
 import '../../auth/models/user_model.dart';
 import '../../auth/providers/user_provider.dart';
@@ -79,6 +80,21 @@ class _FollowListScreenState extends State<FollowListScreen>
 
   @override
   Widget build(BuildContext context) {
+    final UserProvider me = context.watch<UserProvider>();
+    final bool mine = widget.profileUid == me.currentUser.uid;
+    final List<UserModel> followers = mine
+        ? _followers
+            .where(
+              (UserModel user) =>
+                  me.currentUser.followerUids.contains(user.uid),
+            )
+            .toList()
+        : _followers;
+    final List<UserModel> following = mine
+        ? _following
+            .where((UserModel user) => me.isFollowing(user.uid))
+            .toList()
+        : _following;
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -91,8 +107,8 @@ class _FollowListScreenState extends State<FollowListScreen>
           labelColor: AppColors.onPrimary,
           unselectedLabelColor: AppColors.onPrimary.withValues(alpha: 0.7),
           tabs: <Widget>[
-            Tab(text: 'Followers ${_followers.length}'),
-            Tab(text: 'Following ${_following.length}'),
+            Tab(text: 'Followers ${followers.length}'),
+            Tab(text: 'Following ${following.length}'),
           ],
         ),
       ),
@@ -104,14 +120,12 @@ class _FollowListScreenState extends State<FollowListScreen>
               controller: _tabs,
               children: <Widget>[
                 _UserList(
-                  users: _followers,
+                  users: followers,
                   emptyLabel: 'No followers yet.',
-                  onChanged: _load,
                 ),
                 _UserList(
-                  users: _following,
+                  users: following,
                   emptyLabel: 'Not following anyone yet.',
-                  onChanged: _load,
                 ),
               ],
             ),
@@ -123,12 +137,10 @@ class _UserList extends StatelessWidget {
   const _UserList({
     required this.users,
     required this.emptyLabel,
-    required this.onChanged,
   });
 
   final List<UserModel> users;
   final String emptyLabel;
-  final VoidCallback onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -154,9 +166,7 @@ class _UserList extends StatelessWidget {
         return ListTile(
           leading: CircleAvatar(
             backgroundColor: AppColors.surfaceMuted,
-            backgroundImage: user.photoUrl.trim().isNotEmpty
-                ? NetworkImage(user.photoUrl)
-                : null,
+            backgroundImage: jubuAvatarProvider(user.photoUrl),
             child: user.photoUrl.trim().isEmpty
                 ? Text(
                     handle[0].toUpperCase(),
@@ -187,9 +197,7 @@ class _UserList extends StatelessWidget {
                           content: Text('Could not update follow.'),
                         ),
                       );
-                      return;
                     }
-                    onChanged();
                   },
                   child: Text(following ? 'Following' : 'Follow'),
                 ),

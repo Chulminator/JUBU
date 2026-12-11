@@ -111,6 +111,84 @@ class NotificationService {
     );
   }
 
+  /// Drops message alerts for chats that are already read.
+  /// People who still have an unread chat stay on the one line.
+  Future<void> syncMessageAlerts({
+    required String uid,
+    required Set<String> unreadPeerIds,
+  }) async {
+    if (uid.isEmpty) {
+      return;
+    }
+    final QuerySnapshot<Map<String, dynamic>> snap =
+        await _col(uid).where('type', isEqualTo: 'message').get();
+    for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in snap.docs) {
+      if (doc.id == NotificationServiceIds.digestMessages) {
+        await _shrinkMessageDigest(doc.reference, doc.data(), unreadPeerIds);
+        continue;
+      }
+      final String actor = doc.data()['actorId'] as String? ?? '';
+      if (doc.data()['read'] == true || unreadPeerIds.contains(actor)) {
+        continue;
+      }
+      try {
+        await doc.reference.update(<String, dynamic>{'read': true});
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _shrinkMessageDigest(
+    DocumentReference<Map<String, dynamic>> ref,
+    Map<String, dynamic> data,
+    Set<String> unreadPeerIds,
+  ) async {
+    final List<String> ids = _stringList(data['actorIds']);
+    final List<String> names = _stringList(data['actorUsernames']);
+    if (ids.isEmpty) {
+      final String only = data['actorId'] as String? ?? '';
+      if (only.isNotEmpty) {
+        ids.add(only);
+        names.add(data['actorUsername'] as String? ?? 'someone');
+      }
+    }
+    final List<String> keptIds = <String>[];
+    final List<String> keptNames = <String>[];
+    for (int i = 0; i < ids.length; i++) {
+      if (!unreadPeerIds.contains(ids[i]) || keptIds.contains(ids[i])) {
+        continue;
+      }
+      keptIds.add(ids[i]);
+      keptNames.add(
+        i < names.length && names[i].trim().isNotEmpty ? names[i] : 'someone',
+      );
+    }
+    if (keptIds.isEmpty) {
+      if (data['read'] == true) {
+        return;
+      }
+      try {
+        await ref.update(<String, dynamic>{'read': true});
+      } catch (_) {}
+      return;
+    }
+    try {
+      await ref.update(<String, dynamic>{
+        'actorId': keptIds.first,
+        'actorUsername': keptNames.first,
+        'actorIds': keptIds,
+        'actorUsernames': keptNames,
+        'count': keptIds.length,
+        'chatPeerId': keptIds.first,
+        'title': 'Unread messages',
+        'body': _messageBody(keptNames),
+        'read': false,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {
+      // Older rules only allow the owner to change `read`.
+    }
+  }
+
   /// Adds this cook to the single message line. A read line starts over.
   Future<void> createMessage({
     required String recipientUid,
@@ -247,7 +325,7 @@ class NotificationService {
       titleFor: _followTitle,
       bodyFor: _followBody,
     );
-    if (messageLine != null) {
+    if (messageLine != null && !messageLine.read) {
       shown.add(messageLine);
     }
     if (followLine != null) {

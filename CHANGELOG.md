@@ -11,6 +11,228 @@ JUBU 작업 이력입니다. **최신 항목이 위에** 오도록 적습니다.
 
 ---
 
+## [2026-12-11 15:08] [feature] Apply food preferences to home and search
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/services/recipe_recommend.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `test/recipe_recommend_test.dart`
+  - `PROJECT_MANUAL.md`
+  - `PROJECT_SPEC.md`
+  - `사용설명서.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - Food preferences가 홈과 검색 순서에 반영된다. 맞는 글은 앞으로, Seafood-free·Nut-free처럼 피하는 글은 뒤로 간다.
+
+## [2026-12-11 15:03] [fix] Fit food preference chips on three lines
+
+- **생성/수정된 파일**
+  - `lib/features/auth/models/cuisine_catalog.dart`
+  - `lib/features/auth/views/onboarding_screen.dart`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 취향 칩을 아홉 개로 줄여 약 세 줄에 맞춘다. Nut-free와 Seafood-free는 남긴다.
+
+## [2026-12-11 14:53] [feature] Add skip-food chips to preferences
+
+- **생성/수정된 파일**
+  - `lib/features/auth/models/cuisine_catalog.dart`
+  - `lib/features/auth/views/onboarding_screen.dart`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 취향 칩에 Nut-free, Dairy-free, Egg-free, Wheat-free, Soy-free, Shellfish-free, Seafood-free를 넣었다.
+
+## [2026-12-11 14:50] [feature] Show diets on the food preference chips
+
+- **생성/수정된 파일**
+  - `lib/features/auth/models/cuisine_catalog.dart`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 취향 칩에서 Japanese와 Thai를 빼고 Vegan, Vegetarian을 넣었다.
+
+## [2026-12-11 14:48] [copy] Call taste picks food preferences
+
+- **생성/수정된 파일**
+  - `lib/features/auth/views/onboarding_screen.dart`
+  - `PROJECT_MANUAL.md`
+  - `사용설명서.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 취향 제목을 Food preferences로 바꿨다. 요리와 식단을 한 목록에서 고른다.
+
+## [2026-12-11 14:36] [feature] Type to add a cuisine preference
+
+- **생성/수정된 파일**
+  - `lib/features/auth/models/cuisine_catalog.dart`
+  - `lib/features/auth/views/onboarding_screen.dart`
+  - `PROJECT_MANUAL.md`
+  - `사용설명서.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 취향은 목록 검색이 아니라 입력해서 칩으로 추가한다. Vegan은 요리가 아니라 식단이지만, 쳐서 넣을 수 있다.
+
+## [2026-12-11 14:30] [feature] Search specific cuisine preferences
+
+- **생성/수정된 파일**
+  - `lib/features/auth/models/cuisine_catalog.dart`
+  - `lib/features/auth/views/onboarding_screen.dart`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 취향 칩은 나라·음식 이름만 보여 준다. 나머지는 검색으로 정해 둔 목록에서만 고른다. 지역으로 묶은 이름은 없다.
+
+## [2026-12-11 13:55] [fix] Fill recipe covers that had no photo
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/models/recipe_photos.dart`
+  - `lib/features/recipe/models/recipe_model.dart`
+  - `lib/features/recipe/services/mock_recipe_service.dart`
+  - `lib/core/widgets/jubu_photo.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/recipe/views/recipe_detail_screen.dart`
+  - `lib/features/recipe/views/cook_profile_screen.dart`
+  - `assets/food/`
+  - `pubspec.yaml`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 끊긴 표지 주소 두 개를 열리는 사진으로 바꿨다. 주소가 비었거나 이 폰에서 열리지 않으면 앱에 넣어 둔 음식 사진이 대신 나온다.
+
+## [2026-12-11 13:45] [feature] Private forks and a public switch
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/models/recipe_model.dart`
+  - `lib/features/recipe/views/create_recipe_screen.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/recipe/views/recipe_detail_screen.dart`
+  - `lib/features/recipe/views/cook_profile_screen.dart`
+  - `lib/features/recipe/services/recipe_recommend.dart`
+  - `PROJECT_MANUAL.md`
+  - `PROJECT_SPEC.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 다른 사람 레시피를 포크하면 기본 비공개로 저장한다. 직접 만든 글과 포크 모두 작성·수정에서 Private / Public을 고른다. 비공개 글은 홈, 검색, 다른 사람 프로필에 나오지 않는다.
+
+## [2026-12-11 13:10] [fix] Save Explore order with SharedPreferences
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `pubspec.yaml`
+  - `pubspec.lock`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 검색 화면 레시피 순서를 `shared_preferences`에 저장한다. 플러그인 연결이 아직 없어도 저장 실패는 삼키고 그리드는 연다.
+
+## [2026-12-11 13:05] [fix] Keep the Explore grid until a pull refresh
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `PROJECT_MANUAL.md`
+  - `pubspec.yaml`
+  - `pubspec.lock`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 검색 화면에 한 번 나온 레시피 순서를 기기 파일에 저장해 다시 열어도 같게 보여 준다. 아래로 당기면 아직 화면에 없던 레시피가 앞으로 온다.
+
+## [2026-12-11 12:55] [fix] Upload recipe photos at feed size
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/views/create_recipe_screen.dart`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 레시피 표지와 단계 사진은 긴 변 1080px, JPEG 80으로 줄인 뒤 올린다. 이미 올라간 원본은 그대로다.
+
+## [2026-12-11 12:30] [fix] Show feed photos from a small cached copy
+
+- **생성/수정된 파일**
+  - `lib/core/widgets/jubu_photo.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `lib/features/recipe/views/recipe_detail_screen.dart`
+  - `lib/features/recipe/views/cook_profile_screen.dart`
+  - `lib/features/recipe/views/follow_list_screen.dart`
+  - `pubspec.yaml`
+  - `pubspec.lock`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 홈·검색·본인 화면은 칸을 먼저 그리고, 화면 크기에 맞춘 작은 사진을 채운다. 한 번 받은 사진은 다음 실행에도 다시 받지 않는다.
+
+## [2026-12-11 11:25] [fix] Keep the screen up while follow saves
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/views/cook_profile_screen.dart`
+  - `lib/features/recipe/views/follow_list_screen.dart`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - Follow는 목록 두 칸만 고친다. 누른 뒤 프로필과 글을 다시 받아 화면 전체를 로딩으로 바꾸지 않는다.
+
+## [2026-12-11 11:15] [fix] Clear read message alerts and one-sided follows
+
+- **생성/수정된 파일**
+  - `lib/features/notifications/services/notification_service.dart`
+  - `lib/features/messages/services/message_service.dart`
+  - `lib/features/auth/services/user_service.dart`
+  - `lib/features/auth/providers/user_provider.dart`
+  - `lib/features/recipe/views/cook_profile_screen.dart`
+  - `lib/features/recipe/views/recipe_detail_screen.dart`
+  - `lib/features/recipe/views/follow_list_screen.dart`
+  - `firestore.rules`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 채팅을 읽으면 벨의 메시지 알림이 사라진다. 안 읽은 다른 사람이 있으면 그 사람만 한 줄에 남는다.
+  - 한쪽 목록에만 남은 팔로우는 끊고 버튼을 Follow로 맞춘다. 언팔로우가 목록 불일치로 실패하지 않는다.
+
+## [2026-12-11 11:05] [fix] Open a cook from chat and keep follow counts in sync
+
+- **생성/수정된 파일**
+  - `lib/features/messages/views/messages_screen.dart`
+  - `lib/features/auth/providers/user_provider.dart`
+  - `lib/features/auth/services/user_service.dart`
+  - `lib/features/moderation/views/moderation_actions.dart`
+  - `lib/features/recipe/views/cook_profile_screen.dart`
+  - `lib/features/auth/views/legal_screen.dart`
+  - `firestore.rules`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 채팅 상단 닉네임을 누르면 그 사람 프로필로 간다.
+  - 차단하면 서로 팔로우가 끊기고 Followers / Following 숫자가 바로 줄어든다. 프로필 저장이 예전 숫자로 덮어쓰지 않는다. Unblock해도 팔로우는 자동으로 돌아오지 않는다.
+
+## [2026-12-11 10:43] [fix] Shorten the login logo hold to 1 second
+
+- **생성/수정된 파일**
+  - `lib/core/widgets/jubu_logo.dart`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - GIF 마지막 프레임을 유지하는 시간을 1.8초에서 1초로 줄인다.
+
+## [2026-12-11 10:42] [fix] Restore GIF speed, then settle to the still logo
+
+- **생성/수정된 파일**
+  - `lib/core/widgets/jubu_logo.dart`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - GIF를 줄여 디코딩하던 설정을 빼서 프레임 속도가 원래대로 돌아온다. 마지막 프레임을 1.8초 유지한 뒤 정지 로고로 바뀐다.
+
+## [2026-12-11 10:40] [fix] Keep the last frame of the login GIF
+
+- **생성/수정된 파일**
+  - `lib/core/widgets/jubu_logo.dart`
+  - `logo/jubu-gif.gif`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 로그인 GIF는 한 번 재생되고 마지막 프레임에서 멈춘다. 중간에 정지 PNG로 갈아타지 않는다.
+
+## [2026-12-11 09:55] [fix] Hold the login logo before it settles
+
+- **생성/수정된 파일**
+  - `lib/core/widgets/jubu_logo.dart`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - GIF가 끝나면 마지막 자세를 1.8초 유지한 뒤 정지 로고로 줄인다. 그동안 GIF는 다시 재생하지 않는다.
+
 ## [2026-12-09 15:40] [fix] Stop the logo from blanking the screen
 
 - **생성/수정된 파일**

@@ -15,6 +15,16 @@ import '../models/recipe_model.dart';
 import '../services/recipe_service.dart';
 import '../services/storage_service.dart';
 
+/// Feed-sized JPEG. Longest side is 1080px, same idea as an Instagram post.
+Future<XFile?> _pickFeedPhoto(ImagePicker picker) {
+  return picker.pickImage(
+    source: ImageSource.gallery,
+    maxWidth: 1080,
+    maxHeight: 1080,
+    imageQuality: 80,
+  );
+}
+
 /// Create / edit form. Prefill via [existing] (edit) or [inspiredBy] (reference).
 class CreateRecipeScreen extends StatefulWidget {
   const CreateRecipeScreen({
@@ -56,6 +66,7 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
 
   RecipeDifficulty _difficulty = RecipeDifficulty.medium;
   bool _saving = false;
+  bool _isPublic = true;
 
   static const String _fallbackImage =
       'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80';
@@ -77,6 +88,11 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
   void initState() {
     super.initState();
     final RecipeModel? source = widget.existing ?? widget.inspiredBy;
+    if (widget.inspiredBy != null) {
+      _isPublic = false;
+    } else if (widget.existing != null) {
+      _isPublic = widget.existing!.isPublic;
+    }
     if (source != null) {
       _prefill(source, inspired: widget.inspiredBy != null);
     } else {
@@ -198,7 +214,7 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
   }
 
   Future<void> _pickCoverImage() async {
-    final file = await _picker.pickImage(source: ImageSource.gallery);
+    final file = await _pickFeedPhoto(_picker);
     if (file != null) {
       setState(() {
         _coverLocalPath = file.path;
@@ -385,6 +401,7 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
       ratingComment: existing?.ratingComment,
       parentRecipeId: existing?.parentRecipeId ?? widget.inspiredBy?.id,
       remixCount: existing?.remixCount ?? 0,
+      isPublic: _isPublic,
       servings: int.tryParse(_servings.text.trim()) ?? 2,
       createdAt: existing?.createdAt ?? DateTime.now(),
     );
@@ -469,12 +486,40 @@ class _CreateRecipeScreenState extends State<CreateRecipeScreen> {
                 ),
                 child: Text(
                   'Inspired by @${widget.inspiredBy!.username}. '
-                  'Change photos, steps, and amounts — then save as yours.',
+                  'This version starts private. Change photos, steps, and '
+                  'amounts — then save as yours.',
                   style: AppTextStyles.bodySmall,
                 ),
               ),
               const SizedBox(height: 16),
             ],
+            Text('Who can see this', style: AppTextStyles.subtitle),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: <Widget>[
+                ChoiceChip(
+                  label: const Text('Private'),
+                  selected: !_isPublic,
+                  selectedColor: AppColors.secondaryLight,
+                  onSelected: (_) => setState(() => _isPublic = false),
+                ),
+                ChoiceChip(
+                  label: const Text('Public'),
+                  selected: _isPublic,
+                  selectedColor: AppColors.secondaryLight,
+                  onSelected: (_) => setState(() => _isPublic = true),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _isPublic
+                  ? 'Anyone signed in can see this recipe.'
+                  : 'Only you can see this recipe.',
+              style: AppTextStyles.bodySmall,
+            ),
+            const SizedBox(height: 16),
             Text('Cover photo', style: AppTextStyles.subtitle),
             const SizedBox(height: 8),
             InkWell(
@@ -805,7 +850,7 @@ class _StepCard extends StatelessWidget {
   final ImagePicker picker;
 
   Future<void> _pickPhoto() async {
-    final file = await picker.pickImage(source: ImageSource.gallery);
+    final file = await _pickFeedPhoto(picker);
     if (file != null) {
       draft.imagePath = file.path;
       onChanged();

@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'dietary_flags.dart';
+import 'recipe_photos.dart';
 
 /// A single recipe ingredient with optional store aisle tip.
 class Ingredient {
@@ -92,6 +93,7 @@ class RecipeModel {
     this.ratingComment,
     this.parentRecipeId,
     this.remixCount = 0,
+    this.isPublic = true,
     this.servings = 2,
     required this.createdAt,
   }) : cookingTimeMinutes = cookingTimeMinutes ??
@@ -141,6 +143,9 @@ class RecipeModel {
   final String? parentRecipeId;
   final int remixCount;
 
+  /// Missing on older posts, which stay public. Forks start private.
+  final bool isPublic;
+
   /// Base number of servings the ingredient amounts were written for.
   final int servings;
 
@@ -186,6 +191,7 @@ class RecipeModel {
       'ratingComment': ratingComment,
       'parentRecipeId': parentRecipeId,
       'remixCount': remixCount,
+      'isPublic': isPublic,
       'servings': servings,
       'createdAt': Timestamp.fromDate(createdAt),
     };
@@ -213,7 +219,7 @@ class RecipeModel {
       authorId: data['authorId'] as String? ?? '',
       username: data['username'] as String? ?? '',
       authorTitle: data['authorTitle'] as String?,
-      imageUrl: data['imageUrl'] as String? ?? '',
+      imageUrl: RecipePhotos.repair(data['imageUrl'] as String?, doc.id),
       prepTimeMinutes: prep,
       cookTimeMinutes: cook,
       cookingTimeMinutes: legacyTotal > 0 ? legacyTotal : prep + cook,
@@ -236,6 +242,7 @@ class RecipeModel {
       ratingComment: data['ratingComment'] as String?,
       parentRecipeId: data['parentRecipeId'] as String?,
       remixCount: (data['remixCount'] as num?)?.toInt() ?? 0,
+      isPublic: data['isPublic'] as bool? ?? true,
       servings: (data['servings'] as num?)?.toInt() ?? 2,
       createdAt: created is Timestamp
           ? created.toDate()
