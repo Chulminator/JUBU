@@ -24,14 +24,25 @@ service cloud.firestore {
       return hasBlocked(uidA, uidB) || hasBlocked(uidB, uidA);
     }
 
-    // Read: any signed-in user.
-    // Create: authorId must be the signed-in uid.
+    // Read: author, or a public recipe. Missing isPublic counts as public
+    // so older posts stay readable. List queries must still filter
+    // isPublic == true, or a private doc fails the whole query.
+    // Create: authorId must be the signed-in uid, and isPublic is set.
     // Update: author may edit fully; anyone signed-in may change only rating fields.
     // Delete: author only.
+    function recipeIsPublic() {
+      return !resource.data.keys().hasAny(['isPublic'])
+        || resource.data.isPublic == true;
+    }
+
     match /recipes/{recipeId} {
-      allow read: if signedIn();
+      allow read: if signedIn() && (
+        resource.data.authorId == request.auth.uid
+        || recipeIsPublic()
+      );
       allow create: if signedIn()
-        && request.resource.data.authorId == request.auth.uid;
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.isPublic is bool;
       allow update: if signedIn() && (
         resource.data.authorId == request.auth.uid
         || request.resource.data.diff(resource.data)

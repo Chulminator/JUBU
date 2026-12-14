@@ -22,9 +22,10 @@ class RecipeService {
     'user_alex',
   };
 
-  /// Newest first. Explore uses the full list; Friends filters client-side.
+  /// Public recipes, newest first. Private posts are not in this query.
   Stream<List<RecipeModel>> getRecipesStream() {
     return _recipes
+        .where('isPublic', isEqualTo: true)
         .orderBy('createdAt', descending: true)
         .snapshots()
         .map(
@@ -35,12 +36,19 @@ class RecipeService {
   }
 
   Future<RecipeModel?> getRecipe(String id) async {
-    final DocumentSnapshot<Map<String, dynamic>> snap =
-        await _recipes.doc(id).get();
-    if (!snap.exists) {
-      return null;
+    try {
+      final DocumentSnapshot<Map<String, dynamic>> snap =
+          await _recipes.doc(id).get();
+      if (!snap.exists) {
+        return null;
+      }
+      return RecipeModel.fromFirestore(snap);
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        return null;
+      }
+      rethrow;
     }
-    return RecipeModel.fromFirestore(snap);
   }
 
   Future<List<RecipeModel>> getRecipesByIds(List<String> ids) async {
@@ -96,11 +104,36 @@ class RecipeService {
     });
   }
 
-  /// Posts whose `authorId` is the Firebase Auth uid. Sorted newest first
-  /// on the client so a composite index is not required.
-  Future<List<RecipeModel>> getMyRecipes(String uid) async {
-    final QuerySnapshot<Map<String, dynamic>> snap =
-        await _recipes.where('authorId', isEqualTo: uid).get();
+  /// Public forks of [parentId], newest first. Private forks stay out.
+  Future<List<RecipeModel>> getPublicForks(String parentId) async {
+    final String id = parentId.trim();
+    if (id.isEmpty) {
+      return const <RecipeModel>[];
+    }
+    final QuerySnapshot<Map<String, dynamic>> snap = await _recipes
+        .where('parentRecipeId', isEqualTo: id)
+        .where('isPublic', isEqualTo: true)
+        .get();
+    final List<RecipeModel> list =
+        snap.docs.map(RecipeModel.fromFirestore).toList();
+    list.sort(
+      (RecipeModel a, RecipeModel b) => b.createdAt.compareTo(a.createdAt),
+    );
+    return list;
+  }
+
+  /// Posts by [uid]. [publicOnly] is required when [uid] is someone else,
+  /// so a private recipe does not fail the whole query.
+  Future<List<RecipeModel>> getMyRecipes(
+    String uid, {
+    bool publicOnly = false,
+  }) async {
+    Query<Map<String, dynamic>> query =
+        _recipes.where('authorId', isEqualTo: uid);
+    if (publicOnly) {
+      query = query.where('isPublic', isEqualTo: true);
+    }
+    final QuerySnapshot<Map<String, dynamic>> snap = await query.get();
     final List<RecipeModel> list =
         snap.docs.map(RecipeModel.fromFirestore).toList();
     list.sort(
@@ -222,7 +255,8 @@ class RecipeService {
     final Set<String> seedTitles = MockRecipeService.getRecipes()
         .map((RecipeModel r) => r.title)
         .toSet();
-    final QuerySnapshot<Map<String, dynamic>> snap = await _recipes.get();
+    final QuerySnapshot<Map<String, dynamic>> snap =
+        await _recipes.where('isPublic', isEqualTo: true).get();
     final Map<String, List<QueryDocumentSnapshot<Map<String, dynamic>>>>
         groups =
         <String, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};

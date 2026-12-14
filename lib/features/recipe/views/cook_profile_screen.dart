@@ -72,12 +72,10 @@ class _CookProfileScreenState extends State<CookProfileScreen> {
       profile = await UserService.instance.fetch(widget.authorId);
     } catch (_) {}
     try {
-      recipes = await RecipeService.instance.getMyRecipes(widget.authorId);
-      if (widget.authorId != me) {
-        recipes = recipes
-            .where((RecipeModel recipe) => recipe.isPublic)
-            .toList(growable: false);
-      }
+      recipes = await RecipeService.instance.getMyRecipes(
+        widget.authorId,
+        publicOnly: widget.authorId != me,
+      );
     } catch (_) {}
     if (!mounted) {
       return;

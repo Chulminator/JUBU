@@ -11,6 +11,38 @@ JUBU 작업 이력입니다. **최신 항목이 위에** 오도록 적습니다.
 
 ---
 
+## [2026-12-14 14:30] [data] Mark existing recipes public
+
+- **생성/수정된 파일**
+  - Firestore `recipes` (데이터)
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - `isPublic` 칸이 없던 레시피 7개에 `isPublic: true`를 넣었다. 이미 칸이 있던 글은 건드리지 않았다.
+
+## [2026-12-14 14:20] [security] Keep private recipes readable only by the author
+
+- **생성/수정된 파일**
+  - `firestore.rules`
+  - `firestore.indexes.json`
+  - `firebase.json`
+  - `lib/features/recipe/services/recipe_service.dart`
+  - `lib/features/recipe/views/cook_profile_screen.dart`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 비공개 레시피는 작성자만 읽는다. 피드·다른 사람 프로필·공개 포크 목록은 `isPublic == true`만 조회한다.
+
+## [2026-12-14 14:15] [feature] Open a recipe's public forks
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/services/recipe_service.dart`
+  - `lib/features/recipe/views/recipe_versions_screen.dart`
+  - `lib/features/recipe/views/recipe_detail_screen.dart`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 포크 글에서 원글을 열고, 원글에서 공개 포크 목록을 본다. 비공개 포크는 그 목록에 없다.
+
 ## [2026-12-11 15:08] [feature] Apply food preferences to home and search
 
 - **생성/수정된 파일**

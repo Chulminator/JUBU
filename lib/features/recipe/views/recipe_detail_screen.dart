@@ -14,6 +14,7 @@ import '../../moderation/views/moderation_actions.dart';
 import 'cook_profile_screen.dart';
 import 'create_recipe_screen.dart';
 import 'dietary_guide_screen.dart';
+import 'recipe_versions_screen.dart';
 import '../models/dietary_flags.dart';
 import '../models/recipe_model.dart';
 import '../services/recipe_service.dart';
@@ -32,6 +33,7 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
   late RecipeModel _recipe;
   late int _servings;
   bool _deleteBusy = false;
+  bool _openingParent = false;
 
   @override
   void initState() {
@@ -85,10 +87,56 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
       buf.write('${recipe.cookingTimeMinutes} min');
     }
     buf.write(' · ${recipe.difficulty.label}');
-    if (recipe.remixCount > 0) {
-      buf.write(' · ${recipe.remixCount} versions');
-    }
     return buf.toString();
+  }
+
+  String _versionsLabel(int count) {
+    if (count == 1) {
+      return '1 version';
+    }
+    return '$count versions';
+  }
+
+  Future<void> _openVersions() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => RecipeVersionsScreen(parent: _recipe),
+      ),
+    );
+  }
+
+  Future<void> _openParent() async {
+    final String? parentId = _recipe.parentRecipeId?.trim();
+    if (_openingParent || parentId == null || parentId.isEmpty) {
+      return;
+    }
+    setState(() => _openingParent = true);
+    RecipeModel? parent;
+    try {
+      parent = await RecipeService.instance.getRecipe(parentId);
+    } catch (_) {}
+    if (!mounted) {
+      return;
+    }
+    setState(() => _openingParent = false);
+    if (parent == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('That recipe is no longer available.')),
+      );
+      return;
+    }
+    final String me = context.read<UserProvider>().currentUser.uid;
+    if (!parent.isPublic && parent.authorId != me) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This recipe is private.')),
+      );
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => RecipeDetailScreen(recipe: parent!),
+      ),
+    );
   }
 
   Future<void> _openEdit() async {
@@ -237,9 +285,30 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
           const SizedBox(height: 12),
           Text(recipe.title, style: AppTextStyles.title),
           const SizedBox(height: 6),
-          Text(
-            _timeDifficultyLine(recipe),
-            style: AppTextStyles.bodySmall,
+          Text.rich(
+            TextSpan(
+              style: AppTextStyles.bodySmall,
+              children: <InlineSpan>[
+                TextSpan(text: _timeDifficultyLine(recipe)),
+                if (recipe.remixCount > 0)
+                  WidgetSpan(
+                    alignment: PlaceholderAlignment.baseline,
+                    baseline: TextBaseline.alphabetic,
+                    child: GestureDetector(
+                      onTap: _openVersions,
+                      child: Text(
+                        ' · ${_versionsLabel(recipe.remixCount)}',
+                        style: AppTextStyles.bodySmall.copyWith(
+                          color: AppColors.secondary,
+                          fontWeight: FontWeight.w700,
+                          decoration: TextDecoration.underline,
+                          decorationColor: AppColors.secondary,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
           if (!recipe.isPublic) ...<Widget>[
             const SizedBox(height: 4),
@@ -251,12 +320,19 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
               ),
             ),
           ],
-          if (recipe.parentRecipeId != null) ...<Widget>[
+          if (recipe.parentRecipeId != null &&
+              recipe.parentRecipeId!.trim().isNotEmpty) ...<Widget>[
             const SizedBox(height: 4),
-            Text(
-              'Inspired by another cook on JUBU',
-              style: AppTextStyles.bodySmall.copyWith(
-                color: AppColors.secondary,
+            GestureDetector(
+              onTap: _openingParent ? null : _openParent,
+              child: Text(
+                'Inspired by another cook on JUBU',
+                style: AppTextStyles.bodySmall.copyWith(
+                  color: AppColors.secondary,
+                  fontWeight: FontWeight.w700,
+                  decoration: TextDecoration.underline,
+                  decorationColor: AppColors.secondary,
+                ),
               ),
             ),
           ],

@@ -339,7 +339,7 @@ Cooking Mode를 **Done cooking**하면 바로 `RateRecipeScreen`이 열립니다
 해금 시 축하 화면이 뜹니다. Settings에서 장착 가능.
 
 **보안 규칙 (다시 Publish)**
-- `recipes`: 로그인한 사람 읽기 / 작성은 본인 authorId / 수정은 작성자 전체 또는 **별점 필드만** 또는 **remixCount만** 타인 가능 / 삭제는 작성자
+- `recipes`: 읽기는 **작성자** 또는 **공개 글** (`isPublic`이 없으면 공개로 본다). 목록 쿼리는 `isPublic == true`만 쓴다. 작성은 본인 authorId + `isPublic` bool / 수정은 작성자 전체 또는 **별점 필드만** 또는 **remixCount만** 타인 가능 / 삭제는 작성자
 - `users`: 읽기(로그인) / 생성·삭제는 본인 / 수정은 본인 또는 **남의 `followerUids`에 자기 uid만** add/remove
 - `users/.../notifications`: 본인 읽기·read 갱신 / follow·message는 타인이 생성 / pending_rating은 본인 생성
 - `usernames`: 읽기(로그인) / 생성은 본인 uid / 삭제는 본인 / 수정 불가
@@ -358,10 +358,12 @@ Cooking Mode를 **Done cooking**하면 바로 `RateRecipeScreen`이 열립니다
 2. 폼이 원글 내용으로 채워짐 → 사진·재료·스텝 수정 → Save
 3. 내 글로 저장되고 원글에 `parentRecipeId`로 연결, 원글 `remixCount` +1
 4. 포크는 **Private**로 시작한다. 저장 전에 **Public**으로 바꿀 수 있다
+5. 포크 글의 **Inspired by another cook on JUBU** → 원글 상세. 원글이 비공개이고 내 글이 아니면 열리지 않는다
+6. 원글의 **N versions** → 그 글의 **공개** 포크 목록. 비공개 포크는 목록에 없고 My Log에만 있다
 
 **공개 범위**
 - 작성·수정 화면에서 **Private / Public**을 고른다. 직접 만든 글은 기본 Public
-- Private는 My Log와 본인 프로필에만 보이고, Friends·Explore·다른 사람 프로필에서는 빠진다
+- Private는 My Log와 본인 프로필에만 보이고, Friends·Explore·다른 사람 프로필에서는 빠진다. 규칙이 배포되면 다른 로그인 사용자는 그 문서를 읽지도 못한다
 - `isPublic`이 없는 예전 글은 Public으로 본다
 
 **Messages**
