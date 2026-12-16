@@ -28,7 +28,6 @@ import '../../notifications/services/notification_service.dart';
 import '../../notifications/views/notifications_screen.dart';
 import '../models/dietary_flags.dart';
 import '../models/recipe_model.dart';
-import '../services/mock_recipe_service.dart';
 import '../services/recipe_recommend.dart';
 import '../services/recipe_service.dart';
 import '../services/storage_service.dart';
@@ -52,9 +51,6 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
   StreamSubscription<List<RecipeModel>>? _recipesSub;
   List<RecipeModel> _recipes = const <RecipeModel>[];
   List<RecipeModel> _myRecipes = const <RecipeModel>[];
-  bool _useMock = false;
-  bool _seedAttempted = false;
-  bool _seedCleanupAttempted = false;
   List<ChatThreadSummary> _inbox = const <ChatThreadSummary>[];
   String? _unreadListenUid;
   StreamSubscription<List<ChatThreadSummary>>? _unreadSub;
@@ -65,61 +61,22 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
   @override
   void initState() {
     super.initState();
+    _loadMyRecipes();
     _recipesSub = RecipeService.instance.getRecipesStream().listen(
       (List<RecipeModel> list) async {
-        if (!_seedAttempted) {
-          _seedAttempted = true;
-          try {
-            final int written =
-                await RecipeService.instance.seedInitialDataIfEmpty();
-            debugPrint('JUBU seed upsert wrote $written docs');
-            await RecipeService.instance.patchSeedMetadata();
-          } catch (e, st) {
-            debugPrint('JUBU seed failed: $e\n$st');
-            if (list.isEmpty && mounted) {
-              setState(() => _useMock = true);
-            }
-          }
-        }
-        if (!_seedCleanupAttempted) {
-          _seedCleanupAttempted = true;
-          try {
-            await RecipeService.instance.cleanupDuplicateSeedPosts();
-          } catch (e) {
-            debugPrint('JUBU seed cleanup failed: $e');
-          }
-        }
         if (!mounted) {
           return;
         }
-        if (list.isEmpty && _useMock) {
-          return;
-        }
-        setState(() {
-          _useMock = false;
-          // Merge local catalog so Explore shows ~30 even before stream catches up.
-          _recipes = RecipeService.instance.mergeWithLocalSeeds(list);
-        });
+        setState(() => _recipes = list);
         await _loadMyRecipes();
       },
       onError: (Object e) {
         debugPrint('JUBU recipes stream error: $e');
-        if (mounted) {
-          setState(() {
-            _useMock = true;
-            _recipes = RecipeService.instance.mergeWithLocalSeeds(
-              MockRecipeService.getRecipes(),
-            );
-          });
-        }
       },
     );
   }
 
   Future<void> _loadMyRecipes() async {
-    if (_useMock) {
-      return;
-    }
     final String? uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) {
       if (mounted) {
@@ -134,7 +91,7 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
         setState(() => _myRecipes = mine);
       }
     } catch (_) {
-      // Keep the last My Log list. Feed itself falls back only on stream error.
+      // Keep the last My Log list if this load fails.
     }
   }
 
@@ -207,8 +164,7 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
   Widget build(BuildContext context) {
     final user = context.watch<UserProvider>().currentUser;
     final String myUid = user.uid;
-    final List<RecipeModel> recipes =
-        _useMock ? MockRecipeService.getRecipes() : _recipes;
+    final List<RecipeModel> recipes = _recipes;
     // Explore = discovery of others (search included via same list).
     final Set<String> blocked = user.blockedUids.toSet();
     final List<RecipeModel> exploreRecipes = recipes
@@ -219,25 +175,13 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
               !blocked.contains(r.authorId),
         )
         .toList(growable: false);
-    final List<RecipeModel> sampleRecipes = MockRecipeService.getRecipes()
-        .where(
-          (RecipeModel r) =>
-              r.isPublic &&
-              r.authorId != MockRecipeService.currentUserId &&
-              !blocked.contains(r.authorId),
-        )
-        .toList(growable: false);
-    final bool showSampleExplore = exploreRecipes.isEmpty;
-    final List<RecipeModel> homePool =
-        showSampleExplore ? sampleRecipes : exploreRecipes;
     final List<RecipeModel> homeRecipes = _friendsHomeMix(
-      pool: homePool,
+      pool: exploreRecipes,
       followingUids: user.followingUids,
       preferredCuisines: user.preferredCuisines,
       blockedUids: blocked,
     );
-    final List<RecipeModel> myRecipes =
-        _useMock ? MockRecipeService.getMyRecipes() : _myRecipes;
+    final List<RecipeModel> myRecipes = _myRecipes;
     final photoUrl =
         context.watch<UserProvider>().currentUser.photoUrl.trim();
     _listenForUnreadChats(myUid);
@@ -313,7 +257,6 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
               children: <Widget>[
                 _FriendsFeedView(
                   recipes: homeRecipes,
-                  showingSamples: showSampleExplore && homeRecipes.isNotEmpty,
                   onRefresh: () async {
                     if (!mounted) {
                       return;
@@ -322,8 +265,7 @@ class _RecipeFeedScreenState extends State<RecipeFeedScreen> {
                   },
                 ),
                 _RecipeOnlyMetaGrid(
-                  recipes: showSampleExplore ? sampleRecipes : exploreRecipes,
-                  showingSamples: showSampleExplore,
+                  recipes: exploreRecipes,
                 ),
                 const MessagesScreen(),
                 _MyLogView(recipes: myRecipes),
@@ -595,7 +537,7 @@ class _SettingsEndDrawer extends StatelessWidget {
               leading: const Icon(Icons.person_off_outlined),
               title: const Text('Deactivate account'),
               subtitle: Text(
-                'Delete your profile and sign out permanently',
+                'Recipes go private now and are deleted after 30 days',
                 style: AppTextStyles.bodySmall,
               ),
               onTap: () async {
@@ -607,8 +549,10 @@ class _SettingsEndDrawer extends StatelessWidget {
                     return AlertDialog(
                       title: const Text('Deactivate account?'),
                       content: const Text(
-                        'This deletes your JUBU profile and username. '
-                        'Google may ask you to sign in again to confirm.',
+                        'Your recipes become private immediately and are '
+                        'deleted after 30 days. This also deletes your JUBU '
+                        'profile and username. Google may ask you to sign in '
+                        'again to confirm.',
                       ),
                       actions: <Widget>[
                         TextButton(
@@ -1286,11 +1230,9 @@ mixin _UtensilScrollLoading<T extends StatefulWidget> on State<T> {
 class _RecipeOnlyMetaGrid extends StatefulWidget {
   const _RecipeOnlyMetaGrid({
     required this.recipes,
-    this.showingSamples = false,
   });
 
   final List<RecipeModel> recipes;
-  final bool showingSamples;
 
   @override
   State<_RecipeOnlyMetaGrid> createState() => _RecipeOnlyMetaGridState();
@@ -1724,14 +1666,6 @@ class _RecipeOnlyMetaGridState extends State<_RecipeOnlyMetaGrid>
             ],
           ),
         ),
-        if (widget.showingSamples)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 6, 16, 0),
-            child: Text(
-              'Sample recipes, until more cooks post.',
-              style: AppTextStyles.bodySmall,
-            ),
-          ),
         Expanded(
           child: CustomScrollView(
             controller: utensilScrollController,
@@ -1838,12 +1772,10 @@ class _RecipeOnlyMetaGridState extends State<_RecipeOnlyMetaGrid>
 class _FriendsFeedView extends StatelessWidget {
   const _FriendsFeedView({
     required this.recipes,
-    this.showingSamples = false,
     this.onRefresh,
   });
 
   final List<RecipeModel> recipes;
-  final bool showingSamples;
   final Future<void> Function()? onRefresh;
 
   @override
@@ -1863,14 +1795,6 @@ class _FriendsFeedView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        if (showingSamples)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Text(
-              'Sample recipes, until more cooks post.',
-              style: AppTextStyles.bodySmall,
-            ),
-          ),
         Expanded(
           child: _RecipeOnlyMetaList(
             recipes: recipes,

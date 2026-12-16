@@ -11,6 +11,33 @@ JUBU 작업 이력입니다. **최신 항목이 위에** 오도록 적습니다.
 
 ---
 
+## [2026-12-16 15:55] [feature] Update recipe names when the username changes
+
+- **생성/수정된 파일**
+  - `lib/features/auth/providers/user_provider.dart`
+  - `lib/features/recipe/services/recipe_service.dart`
+  - `사용설명서.md`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 닉네임을 저장하면 그 계정이 쓴 레시피의 `username`도 새 핸들로 고친다. 이미 같은 이름인 글은 쓰지 않는다.
+
+## [2026-12-16 15:15] [feature] Private recipes for 30 days after account deletion
+
+- **생성/수정된 파일**
+  - `lib/features/auth/providers/user_provider.dart`
+  - `lib/features/auth/views/legal_screen.dart`
+  - `lib/features/recipe/services/recipe_service.dart`
+  - `lib/features/recipe/views/recipe_feed_screen.dart`
+  - `functions/index.js`
+  - `사용설명서.md`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 계정 삭제 확인에, 레시피는 바로 비공개이고 30일 뒤 삭제된다고 안내한다.
+  - 삭제 시 그 계정의 레시피에 `isPublic: false`와 `purgeAt`(30일 뒤)을 넣는다. `purgeExpiredRecipes`가 매일 기한이 지난 문서를 지운다. 함수를 배포해야 실제로 지워진다.
+  - 홈과 Explore는 서버의 공개 글만 보여 준다. 폰 속 샘플과 조회 실패 시 샘플 대체는 뺐다.
+
 ## [2026-12-14 14:30] [data] Mark existing recipes public
 
 - **생성/수정된 파일**

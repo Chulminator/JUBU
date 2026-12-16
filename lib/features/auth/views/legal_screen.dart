@@ -36,8 +36,9 @@ class LegalScreen extends StatelessWidget {
           Text(
             'We store your account profile, recipes, follows, messages, and '
             'optional push token in Firebase so the app can work. You can '
-            'deactivate your account from Settings. Do not share secrets or '
-            'sensitive medical data in public posts.',
+            'deactivate your account from Settings. Your recipes become '
+            'private immediately and are deleted after 30 days. Do not share '
+            'secrets or sensitive medical data in public posts.',
             style: AppTextStyles.bodySmall,
           ),
           const SizedBox(height: 20),

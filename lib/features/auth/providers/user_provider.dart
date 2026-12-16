@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../notifications/services/notification_service.dart';
 import '../../notifications/services/push_messaging_service.dart';
+import '../../recipe/services/recipe_service.dart';
 import '../models/user_model.dart';
 import '../services/user_service.dart';
 
@@ -375,6 +376,9 @@ class UserProvider extends ChangeNotifier {
     if (_currentUser.uid.isEmpty) {
       return;
     }
+    await RecipeService.instance.scheduleAuthorRecipesForDeletion(
+      _currentUser.uid,
+    );
     await UserService.instance.deleteProfile(_currentUser);
     _profileMissing = false;
     _readyUid = null;
@@ -389,6 +393,16 @@ class UserProvider extends ChangeNotifier {
         _currentUser,
         previousUsername: previousUsername,
       );
+      if (previousUsername != null) {
+        final String? handle =
+            UserService.normalizeUsername(_currentUser.username);
+        if (handle != null) {
+          await RecipeService.instance.renameAuthorOnRecipes(
+            _currentUser.uid,
+            handle,
+          );
+        }
+      }
       return true;
     } catch (_) {
       return false;

@@ -1,6 +1,7 @@
 const {onDocumentWritten} = require("firebase-functions/v2/firestore");
+const {onSchedule} = require("firebase-functions/v2/scheduler");
 const {initializeApp} = require("firebase-admin/app");
-const {getFirestore} = require("firebase-admin/firestore");
+const {getFirestore, Timestamp} = require("firebase-admin/firestore");
 const {getMessaging} = require("firebase-admin/messaging");
 
 initializeApp();
@@ -64,5 +65,41 @@ exports.sendPushOnNotification = onDocumentWritten(
         },
       },
     });
+  },
+);
+
+/**
+ * Account deletion marks that cook's recipes private and sets purgeAt
+ * 30 days out. This deletes those documents once the time has passed.
+ */
+exports.purgeExpiredRecipes = onSchedule(
+  {
+    schedule: "every day 00:00",
+    timeZone: "America/New_York",
+  },
+  async () => {
+    const db = getFirestore();
+    const now = Timestamp.now();
+    let deleted = 0;
+    for (;;) {
+      const snap = await db
+        .collection("recipes")
+        .where("purgeAt", "<=", now)
+        .limit(400)
+        .get();
+      if (snap.empty) {
+        break;
+      }
+      const batch = db.batch();
+      for (const doc of snap.docs) {
+        batch.delete(doc.ref);
+      }
+      await batch.commit();
+      deleted += snap.size;
+      if (snap.size < 400) {
+        break;
+      }
+    }
+    console.log("purged recipes", deleted);
   },
 );

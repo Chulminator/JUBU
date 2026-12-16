@@ -121,9 +121,9 @@ flutter run -d chrome --web-port=7357
 
 1. 피드 AppBar 오른쪽 **설정** 아이콘 → **오른쪽**에서 패널이 열림
 2. **Profile photo** → 갤러리 선택 → 하단 My Log 아바타 변경 확인
-3. **Profile & units** → Username / 단위 변경 후 Save (이미 쓰인 닉네임이면 에러)
+3. **Profile & units** → Username / 단위 변경 후 Save (이미 쓰인 닉네임이면 에러). 닉네임이 바뀌면 그 계정 `recipes.username`도 같이 갱신
 4. **Title badge** → 목록에서 장착할 칭호 선택 (None 가능)
-5. **Deactivate account** → 확인 → 프로필·닉네임·Auth 삭제 후 로그인 화면
+5. **Deactivate account** → 확인 문구(레시피는 즉시 비공개, 30일 뒤 삭제) → 프로필·닉네임·Auth 삭제 후 로그인 화면. 그 계정 `recipes`는 `isPublic: false`와 `purgeAt`(30일 뒤)만 남고, 배포된 `purgeExpiredRecipes`가 그날 이후 문서를 지운다
 6. **Sign out** → 로그인 화면으로 복귀
 
 **참고:** 레시피는 `recipes`, 프로필은 `users/{uid}`, 닉네임 예약은 `usernames/{handle}`, 사진은 Storage입니다. Console에서 **Firestore Rules**와 **Storage Rules**를 모두 Publish해야 합니다.
@@ -295,11 +295,11 @@ Cooking Mode를 **Done cooking**하면 바로 `RateRecipeScreen`이 열립니다
 1. Firebase Console → Firestore → Rules 에 `firestore.rules`가 배포돼 있는지 확인  
    (개발용: 로그인한 사용자만 `recipes` read/write. **출시 전에 본인 글만 수정**하도록 조여야 함)
 2. 앱 로그인(Google 또는 게스트) 후 피드 진입
-3. 샘플 3개는 고정 id `seed_mock-…` 로 시드(재실행해도 복제 안 됨). 예전 auto-id 중복은 앱 시작 시 정리
+3. 홈·Explore는 서버의 공개 글만 보여 준다. 폰 속 샘플 목록은 붙이지 않는다
 4. `+`로 레시피 저장 → Console `recipes`에 문서 추가, Explore에는 **타인 글만**, My Log에 내 글
 5. Cooking Mode → Done cooking → 별점 제출 → 해당 문서 `satisfactionScore` / `ratingComment` 갱신
 6. 0점 + 빈 코멘트 Submit → Firestore 레시피는 안 바꾸고, `users.pendingRatingIds`에 남음
-7. 비행기 모드 등 스트림 실패 → 에러 화면 대신 기존 Mock 피드
+7. 스트림 실패 → 샘플로 대체하지 않고, 마지막으로 받은 공개 목록을 유지한다
 
 ---
 
@@ -309,7 +309,7 @@ Cooking Mode를 **Done cooking**하면 바로 `RateRecipeScreen`이 열립니다
 2. 앱을 완전히 다시 실행한 뒤 로그인
 3. 온보딩에서 닉네임 저장 시 `users/{uid}` + `usernames/{소문자핸들}` 생성
 4. 같은 닉네임으로 다른 계정이 저장하면 실패 (고유)
-5. **Deactivate** → 두 문서 삭제 + Auth 사용자 삭제 시도
+5. **Deactivate** → 그 계정 레시피 비공개 + `purgeAt` → 두 문서 삭제 + Auth 사용자 삭제 시도
 6. 저장 실패 시 닉네임 에러 또는 `Could not save your profile.`
 
 ---

@@ -22,17 +22,23 @@ class RecipeService {
     'user_alex',
   };
 
+  /// How long a deleted account's recipes stay private before purge.
+  static const Duration accountRecipeRetention = Duration(days: 30);
+
   /// Public recipes, newest first. Private posts are not in this query.
+  /// Sorted on the client so the feed does not need a composite index.
   Stream<List<RecipeModel>> getRecipesStream() {
-    return _recipes
-        .where('isPublic', isEqualTo: true)
-        .orderBy('createdAt', descending: true)
-        .snapshots()
-        .map(
-          (QuerySnapshot<Map<String, dynamic>> snap) => snap.docs
-              .map(RecipeModel.fromFirestore)
-              .toList(growable: false),
+    return _recipes.where('isPublic', isEqualTo: true).snapshots().map(
+      (QuerySnapshot<Map<String, dynamic>> snap) {
+        final List<RecipeModel> list = snap.docs
+            .map(RecipeModel.fromFirestore)
+            .toList(growable: true);
+        list.sort(
+          (RecipeModel a, RecipeModel b) => b.createdAt.compareTo(a.createdAt),
         );
+        return list;
+      },
+    );
   }
 
   Future<RecipeModel?> getRecipe(String id) async {
@@ -140,6 +146,66 @@ class RecipeService {
       (RecipeModel a, RecipeModel b) => b.createdAt.compareTo(a.createdAt),
     );
     return list;
+  }
+
+  /// Account deletion: every recipe by [authorId] becomes private and is
+  /// marked for deletion after [accountRecipeRetention].
+  Future<void> scheduleAuthorRecipesForDeletion(String authorId) async {
+    if (authorId.isEmpty) {
+      return;
+    }
+    final QuerySnapshot<Map<String, dynamic>> snap =
+        await _recipes.where('authorId', isEqualTo: authorId).get();
+    if (snap.docs.isEmpty) {
+      return;
+    }
+    final Timestamp purgeAt = Timestamp.fromDate(
+      DateTime.now().toUtc().add(accountRecipeRetention),
+    );
+    const int chunk = 400;
+    for (int i = 0; i < snap.docs.length; i += chunk) {
+      final int end =
+          i + chunk > snap.docs.length ? snap.docs.length : i + chunk;
+      final WriteBatch batch = _db.batch();
+      for (int j = i; j < end; j++) {
+        batch.update(snap.docs[j].reference, <String, dynamic>{
+          'isPublic': false,
+          'purgeAt': purgeAt,
+        });
+      }
+      await batch.commit();
+    }
+  }
+
+  /// Writes [username] onto every recipe by [authorId] that still has another name.
+  Future<void> renameAuthorOnRecipes(String authorId, String username) async {
+    final String uid = authorId.trim();
+    final String handle = username.trim();
+    if (uid.isEmpty || handle.isEmpty) {
+      return;
+    }
+    final QuerySnapshot<Map<String, dynamic>> snap =
+        await _recipes.where('authorId', isEqualTo: uid).get();
+    final List<QueryDocumentSnapshot<Map<String, dynamic>>> stale = snap.docs
+        .where(
+          (QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
+              (doc.data()['username'] as String? ?? '') != handle,
+        )
+        .toList(growable: false);
+    if (stale.isEmpty) {
+      return;
+    }
+    const int chunk = 400;
+    for (int i = 0; i < stale.length; i += chunk) {
+      final int end = i + chunk > stale.length ? stale.length : i + chunk;
+      final WriteBatch batch = _db.batch();
+      for (int j = i; j < end; j++) {
+        batch.update(stale[j].reference, <String, dynamic>{
+          'username': handle,
+        });
+      }
+      await batch.commit();
+    }
   }
 
   RecipeModel _seedModel(RecipeModel recipe) {
