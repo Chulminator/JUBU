@@ -220,7 +220,11 @@ Explore·상세 **Learn more**. 각 태그 의미 + 긴 면책 문구. (Settings
 - dietary 필터 칩 + 검색어로 태그/난이도 매칭. 필터는 **추정**이므로 Learn more 면책 확인.
 
 **레이아웃:** 탭 없음. **한 화면 세로 스크롤**  
-순서: 커버 사진 → 제목/시간/카테고리 → `@username` | 칭호 → 별점(+선택 코멘트) → 설명 → 해시태그 → **Ingredients** → **Steps**
+순서: 커버 사진 → 제목/시간/카테고리 → `@username` | 칭호 → 별점(+선택 코멘트) → 설명 → 해시태그 → **Ingredients** → **Steps** → **Comments**
+
+**댓글:** `recipes/{id}/comments`. 로그인한 사람이 공개 글(또는 본인 글)에 최대 500자. `parentId`가 있으면 그 댓글의 대댓글이고, 한 단계만 허용한다. 본인 댓글, 레시피 작성자, 원댓글 작성자는 삭제 가능. 원댓글을 지우면 그 대댓글도 같이 지운다. 차단한 사람의 댓글은 숨긴다. 댓글에 적힌 닉네임은 글을 달 때의 이름이다.
+
+**댓글 알림:** 레시피 작성자와, 대댓글이면 원댓글 작성자에게 `users/{uid}/notifications/comment_{recipeId}`. 본인 글에는 안 보낸다. 종에서 누르면 그 레시피 상세. 푸시는 기존 Push notifications 토글이 켜져 있을 때.
 
 Cooking Mode를 **Done cooking**하면 바로 `RateRecipeScreen`이 열립니다.
 

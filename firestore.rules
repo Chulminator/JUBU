@@ -53,6 +53,66 @@ service cloud.firestore {
             .hasOnly(['remixCount'])
       );
       allow delete: if isOwner(resource.data.authorId);
+
+      match /comments/{commentId} {
+        function parentRecipe() {
+          return get(/databases/$(database)/documents/recipes/$(recipeId)).data;
+        }
+
+        function canReadParent() {
+          return signedIn() && (
+            parentRecipe().authorId == request.auth.uid
+            || !parentRecipe().keys().hasAny(['isPublic'])
+            || parentRecipe().isPublic == true
+          );
+        }
+
+        function replyParentPath() {
+          return /databases/$(database)/documents/recipes/$(recipeId)/comments/$(request.resource.data.parentId);
+        }
+
+        function isTopLevel() {
+          return !request.resource.data.keys().hasAny(['parentId']);
+        }
+
+        function isOneLevelReply() {
+          return request.resource.data.parentId is string
+            && request.resource.data.parentId.size() > 0
+            && exists(replyParentPath())
+            && !get(replyParentPath()).data.keys().hasAny(['parentId'])
+            && !messagingClosed(
+              request.auth.uid,
+              get(replyParentPath()).data.authorId
+            );
+        }
+
+        function existingReplyParent() {
+          return get(/databases/$(database)/documents/recipes/$(recipeId)/comments/$(resource.data.parentId)).data;
+        }
+
+        allow read: if canReadParent();
+        allow create: if canReadParent()
+          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 500
+          && request.resource.data.username is string
+          && request.resource.data.username.size() > 0
+          && request.resource.data.username.size() <= 20
+          && request.resource.data.createdAt == request.time
+          && !messagingClosed(request.auth.uid, parentRecipe().authorId)
+          && (isTopLevel() || isOneLevelReply());
+        allow update: if false;
+        allow delete: if signedIn() && (
+          resource.data.authorId == request.auth.uid
+          || parentRecipe().authorId == request.auth.uid
+          || (
+            resource.data.keys().hasAny(['parentId'])
+            && resource.data.parentId is string
+            && existingReplyParent().authorId == request.auth.uid
+          )
+        );
+      }
     }
 
     // Profile: owner full write. Others may only add/remove themselves on followerUids.
@@ -114,6 +174,14 @@ service cloud.firestore {
           return request.resource.data.type in ['follow', 'message'];
         }
 
+        function isCommentNotice() {
+          return request.resource.data.type == 'comment'
+            && request.resource.data.recipeId is string
+            && request.resource.data.recipeId.size() > 0
+            && notifId == 'comment_' + request.resource.data.recipeId
+            && !messagingClosed(request.auth.uid, userId);
+        }
+
         function actorInDigest() {
           return request.auth.uid in request.resource.data.actorIds;
         }
@@ -144,6 +212,12 @@ service cloud.firestore {
             resource.data.type != 'message'
             || !messagingClosed(request.auth.uid, userId)
           )
+        ) || (
+          signedIn()
+          && userId != request.auth.uid
+          && resource.data.type == 'comment'
+          && isCommentNotice()
+          && request.resource.data.recipeId == resource.data.recipeId
         );
         allow create: if signedIn()
           && request.resource.data.actorId == request.auth.uid
@@ -163,6 +237,10 @@ service cloud.firestore {
             || (
               isOwner(userId)
               && request.resource.data.type == 'pending_rating'
+            )
+            || (
+              userId != request.auth.uid
+              && isCommentNotice()
             )
           );
       }

@@ -21,7 +21,7 @@ exports.sendPushOnNotification = onDocumentWritten(
     }
     const data = after.data() || {};
     const type = data.type;
-    if (type !== "message" && type !== "follow") {
+    if (type !== "message" && type !== "follow" && type !== "comment") {
       return;
     }
     if (data.read === true) {
@@ -46,6 +46,13 @@ exports.sendPushOnNotification = onDocumentWritten(
     if (type === "follow" && user.pushFollows !== true) {
       return;
     }
+    if (
+      type === "comment" &&
+      user.pushMessages !== true &&
+      user.pushFollows !== true
+    ) {
+      return;
+    }
 
     await getMessaging().send({
       token,
@@ -56,12 +63,21 @@ exports.sendPushOnNotification = onDocumentWritten(
       data: {
         type: String(type),
         actorId: String(data.actorId || ""),
+        recipeId: String(data.recipeId || ""),
       },
       android: {
         priority: "high",
-        collapseKey: type === "message" ? "jubu_messages" : "jubu_follows",
+        collapseKey: type === "message"
+          ? "jubu_messages"
+          : type === "follow"
+            ? "jubu_follows"
+            : "jubu_comment_" + String(data.recipeId || ""),
         notification: {
-          tag: type === "message" ? "jubu_messages" : "jubu_follows",
+          tag: type === "message"
+            ? "jubu_messages"
+            : type === "follow"
+              ? "jubu_follows"
+              : "jubu_comment_" + String(data.recipeId || ""),
         },
       },
     });

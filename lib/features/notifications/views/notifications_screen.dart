@@ -10,6 +10,7 @@ import '../../recipe/views/cook_profile_screen.dart';
 import '../../recipe/views/follow_list_screen.dart';
 import '../../recipe/views/pending_ratings_screen.dart';
 import '../../recipe/views/rate_recipe_screen.dart';
+import '../../recipe/views/recipe_detail_screen.dart';
 import '../../recipe/services/recipe_service.dart';
 import '../models/app_notification.dart';
 import '../services/notification_service.dart';
@@ -82,6 +83,23 @@ class NotificationsScreen extends StatelessWidget {
           ),
         );
         return;
+      case NotificationType.comment:
+        final String? commentedId = n.recipeId;
+        if (commentedId == null || commentedId.isEmpty) {
+          return;
+        }
+        try {
+          final recipe = await RecipeService.instance.getRecipe(commentedId);
+          if (!context.mounted || recipe == null) {
+            return;
+          }
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => RecipeDetailScreen(recipe: recipe),
+            ),
+          );
+        } catch (_) {}
+        return;
       case NotificationType.pendingRating:
         final String? recipeId = n.recipeId;
         if (recipeId == null || recipeId.isEmpty) {
@@ -132,6 +150,8 @@ class NotificationsScreen extends StatelessWidget {
         return Icons.chat_bubble_outline;
       case NotificationType.pendingRating:
         return Icons.star_outline;
+      case NotificationType.comment:
+        return Icons.mode_comment_outlined;
     }
   }
 
@@ -213,7 +233,7 @@ class NotificationsScreen extends StatelessWidget {
             return Center(
               child: Text(
                 'No notifications yet.\n'
-                'Follows, messages, and cook ratings show up here.',
+                'Follows, messages, comments, and cook ratings show up here.',
                 textAlign: TextAlign.center,
                 style: AppTextStyles.bodySmall,
               ),

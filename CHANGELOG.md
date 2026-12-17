@@ -11,6 +11,82 @@ JUBU 작업 이력입니다. **최신 항목이 위에** 오도록 적습니다.
 
 ---
 
+## [2026-12-17 12:40] [design] Home screen name is Jubu
+
+- **생성/수정된 파일**
+  - `android/app/src/main/AndroidManifest.xml`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 홈 화면 앱 이름을 jubu에서 Jubu로 바꿨다.
+
+## [2026-12-17 12:30] [design] Shrink the home screen icon so the circle does not crop it
+
+- **생성/수정된 파일**
+  - `logo/jubu-icon.png`
+  - `android/app/src/main/res/mipmap-*/ic_launcher.png`
+  - `android/app/src/main/res/mipmap-*/ic_launcher_foreground.png`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 홈 화면 동그라미가 글자 모서리를 자르지 않도록 JU / BU를 조금 줄였다.
+
+## [2026-12-17 12:05] [design] Home screen icon is the stacked JUBU mark
+
+- **생성/수정된 파일**
+  - `logo/jubu-icon.png`
+  - `android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml`
+  - `android/app/src/main/res/values/colors.xml`
+  - `android/app/src/main/res/mipmap-*/ic_launcher.png`
+  - `android/app/src/main/res/mipmap-*/ic_launcher_foreground.png`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 홈 화면 아이콘을 기존 글자를 잘라 JU / BU 두 줄로 쌓은 그림으로 바꿨다. 앱 안 로고와 스플래시는 그대로다.
+
+## [2026-12-17 11:30] [feature] Notify cooks about comments
+
+- **생성/수정된 파일**
+  - `lib/features/notifications/models/app_notification.dart`
+  - `lib/features/notifications/services/notification_service.dart`
+  - `lib/features/notifications/views/notifications_screen.dart`
+  - `lib/features/recipe/views/recipe_comments_section.dart`
+  - `lib/features/recipe/views/recipe_detail_screen.dart`
+  - `firestore.rules`
+  - `functions/index.js`
+  - `사용설명서.md`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 내 레시피에 댓글이 달리거나 내 댓글에 대댓글이 달리면 종에 한 줄. 같은 레시피는 최신 글로 갱신되고, 누르면 그 레시피가 열린다.
+  - 잠금 화면 푸시는 기존 Push notifications가 켜져 있을 때 댓글도 보낸다.
+
+## [2026-12-17 11:05] [feature] Replies under a comment
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/models/recipe_comment.dart`
+  - `lib/features/recipe/services/recipe_service.dart`
+  - `lib/features/recipe/views/recipe_comments_section.dart`
+  - `firestore.rules`
+  - `사용설명서.md`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 댓글의 **Reply**로 그 댓글 아래에 대댓글을 단다. `parentId`가 원댓글을 가리키고, 대댓글에는 다시 달 수 없다.
+  - 원댓글을 지우면 그 대댓글도 같이 지운다. 원댓글 작성자도 대댓글을 지울 수 있다.
+
+## [2026-12-17 10:45] [feature] Comments under a recipe
+
+- **생성/수정된 파일**
+  - `lib/features/recipe/models/recipe_comment.dart`
+  - `lib/features/recipe/services/recipe_service.dart`
+  - `lib/features/recipe/views/recipe_comments_section.dart`
+  - `lib/features/recipe/views/recipe_detail_screen.dart`
+  - `firestore.rules`
+  - `사용설명서.md`
+  - `PROJECT_MANUAL.md`
+  - `CHANGELOG.md`
+- **핵심 변경**
+  - 레시피 상세 순서 아래에 댓글을 단다. `recipes/{id}/comments`, 오래된 글이 위. 본인 댓글과 레시피 작성자는 지울 수 있다.
+  - `firestore.rules`를 서버에 올렸다. 댓글 저장과, 작성자만 비공개 레시피를 읽는 잠금이 같이 적용된다.
+
 ## [2026-12-16 15:55] [feature] Update recipe names when the username changes
 
 - **생성/수정된 파일**

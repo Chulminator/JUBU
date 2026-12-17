@@ -274,6 +274,49 @@ class NotificationService {
     });
   }
 
+  /// Tells the recipe author, and the parent comment's author on a reply.
+  /// One row per recipe. A newer comment replaces that row.
+  Future<void> createComment({
+    required String actorId,
+    required String actorUsername,
+    required String recipeId,
+    required String recipeTitle,
+    required String recipeAuthorId,
+    String? parentAuthorId,
+  }) async {
+    if (actorId.isEmpty || recipeId.isEmpty) {
+      return;
+    }
+    final String handle =
+        actorUsername.trim().isEmpty ? 'someone' : actorUsername.trim();
+    final String titleName =
+        recipeTitle.trim().isEmpty ? 'your recipe' : recipeTitle.trim();
+    final String parent = parentAuthorId?.trim() ?? '';
+    final Set<String> recipients = <String>{};
+    if (recipeAuthorId.isNotEmpty && recipeAuthorId != actorId) {
+      recipients.add(recipeAuthorId);
+    }
+    if (parent.isNotEmpty && parent != actorId) {
+      recipients.add(parent);
+    }
+    for (final String uid in recipients) {
+      final bool replyToThem = parent == uid;
+      await _col(uid).doc('comment_$recipeId').set(<String, dynamic>{
+        'type': NotificationType.comment.firestoreValue,
+        'actorId': actorId,
+        'actorUsername': handle,
+        'title': replyToThem ? 'New reply' : 'New comment',
+        'body': replyToThem
+            ? '@$handle replied to your comment'
+            : '@$handle commented on “$titleName”',
+        'read': false,
+        'recipeId': recipeId,
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
+  }
+
   Future<void> createPendingRating({
     required String uid,
     required String recipeId,
@@ -309,6 +352,7 @@ class NotificationService {
         case NotificationType.follow:
           follows.add(n);
         case NotificationType.pendingRating:
+        case NotificationType.comment:
           rest.add(n);
       }
     }

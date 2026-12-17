@@ -5,6 +5,7 @@ enum NotificationType {
   follow,
   message,
   pendingRating,
+  comment,
 }
 
 extension NotificationTypeX on NotificationType {
@@ -16,6 +17,8 @@ extension NotificationTypeX on NotificationType {
         return 'message';
       case NotificationType.pendingRating:
         return 'pending_rating';
+      case NotificationType.comment:
+        return 'comment';
     }
   }
 
@@ -27,6 +30,8 @@ extension NotificationTypeX on NotificationType {
         return NotificationType.message;
       case 'pending_rating':
         return NotificationType.pendingRating;
+      case 'comment':
+        return NotificationType.comment;
       default:
         return NotificationType.message;
     }
@@ -73,7 +78,13 @@ class AppNotification {
 
   /// Message alerts from cooks this user has blocked.
   bool isHiddenByBlock(Set<String> blockedUids) {
-    if (type != NotificationType.message || blockedUids.isEmpty) {
+    if (blockedUids.isEmpty) {
+      return false;
+    }
+    if (type == NotificationType.comment) {
+      return blockedUids.contains(actorId);
+    }
+    if (type != NotificationType.message) {
       return false;
     }
     final List<String> ids =

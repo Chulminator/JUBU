@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/dietary_flags.dart';
+import '../models/recipe_comment.dart';
 import '../models/recipe_model.dart';
 import 'mock_recipe_service.dart';
 
@@ -91,6 +92,76 @@ class RecipeService {
   /// Full replace of recipe fields (author-only via rules).
   Future<void> updateRecipe(RecipeModel recipe) async {
     await _recipes.doc(recipe.id).set(recipe.toFirestore());
+  }
+
+  CollectionReference<Map<String, dynamic>> _comments(String recipeId) =>
+      _recipes.doc(recipeId).collection('comments');
+
+  /// Oldest first. A missing [createdAt] (server timestamp still pending) stays last.
+  Stream<List<RecipeComment>> watchComments(String recipeId) {
+    return _comments(recipeId).orderBy('createdAt').snapshots().map(
+      (QuerySnapshot<Map<String, dynamic>> snap) {
+        final List<RecipeComment> list =
+            snap.docs.map(RecipeComment.fromFirestore).toList();
+        list.sort((RecipeComment a, RecipeComment b) {
+          final DateTime? at = a.createdAt;
+          final DateTime? bt = b.createdAt;
+          if (at == null && bt == null) {
+            return 0;
+          }
+          if (at == null) {
+            return 1;
+          }
+          if (bt == null) {
+            return -1;
+          }
+          return at.compareTo(bt);
+        });
+        return list;
+      },
+    );
+  }
+
+  Future<void> addComment({
+    required String recipeId,
+    required String authorId,
+    required String username,
+    required String text,
+    String? parentId,
+  }) async {
+    final String body = text.trim();
+    final String parent = parentId?.trim() ?? '';
+    if (recipeId.isEmpty || authorId.isEmpty || body.isEmpty) {
+      return;
+    }
+    final Map<String, dynamic> data = <String, dynamic>{
+      'authorId': authorId,
+      'username': username.trim(),
+      'text': body,
+      'createdAt': FieldValue.serverTimestamp(),
+    };
+    if (parent.isNotEmpty) {
+      data['parentId'] = parent;
+    }
+    await _comments(recipeId).add(data);
+  }
+
+  /// Deletes [commentId]. [replyIds] are removed first so a thread can go with its parent.
+  Future<void> deleteComment(
+    String recipeId,
+    String commentId, {
+    List<String> replyIds = const <String>[],
+  }) async {
+    if (recipeId.isEmpty || commentId.isEmpty) {
+      return;
+    }
+    for (final String replyId in replyIds) {
+      if (replyId.isEmpty || replyId == commentId) {
+        continue;
+      }
+      await _comments(recipeId).doc(replyId).delete();
+    }
+    await _comments(recipeId).doc(commentId).delete();
   }
 
   /// Author-only (enforced by Firestore rules).
@@ -192,9 +263,6 @@ class RecipeService {
               (doc.data()['username'] as String? ?? '') != handle,
         )
         .toList(growable: false);
-    if (stale.isEmpty) {
-      return;
-    }
     const int chunk = 400;
     for (int i = 0; i < stale.length; i += chunk) {
       final int end = i + chunk > stale.length ? stale.length : i + chunk;

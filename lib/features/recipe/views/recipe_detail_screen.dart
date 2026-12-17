@@ -14,6 +14,7 @@ import '../../moderation/views/moderation_actions.dart';
 import 'cook_profile_screen.dart';
 import 'create_recipe_screen.dart';
 import 'dietary_guide_screen.dart';
+import 'recipe_comments_section.dart';
 import 'recipe_versions_screen.dart';
 import '../models/dietary_flags.dart';
 import '../models/recipe_model.dart';
@@ -612,6 +613,12 @@ class _RecipeDetailScreenState extends State<RecipeDetailScreen> {
               timerMinutes: step.timerMinutes,
               imagePath: step.imagePath,
             ),
+          ),
+          const SizedBox(height: 20),
+          RecipeCommentsSection(
+            recipeId: recipe.id,
+            recipeAuthorId: recipe.authorId,
+            recipeTitle: recipe.title,
           ),
         ],
       ),
